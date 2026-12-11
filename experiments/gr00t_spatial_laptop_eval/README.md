@@ -66,7 +66,7 @@ The full run took 4 h 20 min with two workers for most batches.
 
 | Script | Role |
 |---|---|
-| `eval/scripts/run_eval.py` | Driver around the repository's seed-17 rollout path (one condition × one task) |
+| `eval/scripts/run_eval.py` | Driver around the repository's seed-17 rollout path (one condition × one task; `--condition bf16\|sacq`, or `int8` for the [laptop W1.5A8 path](../../gr00t_libero/laptop_a8/README.md)) |
 | `eval/scripts/sim_wrapper.py` | Simulator-side wrapper: records mp4s / live viewer; physics untouched |
 | `eval/scripts/run_all.sh`, `run_w2.sh`, `run_w2b.sh` | Batch runners (worker 1, worker 2, gated worker 2) |
 | `eval/scripts/watch.sh [task] [episode] [bf16\|sacq\|both]` | Replay one evaluated episode live in a MuJoCo window (WSLg) |

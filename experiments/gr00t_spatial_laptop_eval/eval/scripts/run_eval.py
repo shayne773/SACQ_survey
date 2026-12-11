@@ -3,6 +3,8 @@
 Reuses unchanged: rollout_runtime (policy loop, NoiseInjection, saved-noise reading),
 model_install -> gr00t_rollout_model.install (SACQ overlays + GPTQ background),
 DefaultAcceleration (exactness-checked CUDA graph), simulator_runtime + seed17_adapter
+(condition int8: the SACQ install followed by gr00t_libero/laptop_a8's opt-in W1.5A8 layers and
+whole-model CUDA Graph instead of DefaultAcceleration; bf16 and sacq are unchanged)
 (official initial states, seed17 reset journal, 8-step chunks, 720-step cap).
 Replaced: the receipt/authorization bookkeeping of rollout_worker.py (EXECUTION_RECEIPT,
 protocol.json, sources list), because those receipts are not public; the plan below is
@@ -42,6 +44,9 @@ def build_plan(condition, task_index, root, processor):
         shutil.copyfile(E / 'tasks.json', root / 'tasks.json')
     assert json.loads((root / 'tasks.json').read_text()) == tasks
     contract_sha = sha(E / 'reset_contract.json')
+    laptop_a8 = condition == 'int8'
+    if laptop_a8:
+        condition = 'sacq'  # the released W1.5A16 install first; the INT8 layers replace it at the first call
     plan = dict(
         root=str(root), method='final_seed17', rollout_authorized=True, reset_identity_status='PASS',
         diagnostic_only=True, held_out=False,
@@ -64,6 +69,8 @@ def build_plan(condition, task_index, root, processor):
             assert spec['files'][ref['path']] == ref['sha256']
             ref['path'] = str(BUNDLE / ref['path'])
         plan['workshop_model'] = model
+    if laptop_a8:
+        plan['laptop_a8'] = dict(mode='a8', graph=True, verify_calls=3)
     path = root / 'plans' / f'task{task_index}.json'
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(plan, indent=2))
@@ -78,6 +85,7 @@ def environment():
     for key in list(os.environ):
         if key.startswith(('VLM_', 'DIT_', 'SACQ_', 'ACTION_HEAD_', 'ACT_QUANT', 'TAC_')):
             os.environ.pop(key)
+    os.environ['SACQ_LAB'] = str(L)  # a path, not a quantization knob: the simulator wrapper needs it
     sys.path[:0] = [str(R), str(B), str(REPO), str(WS / 'simplerenv_n17_feasibility_2026_08_27'),
                     str(WS / 'libero_transfer_quantstats_20260922')]
 
@@ -112,7 +120,8 @@ def sim_smoke(plan_path, plan, calls):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--condition', choices=('bf16', 'sacq'), required=True)
+    p.add_argument('--condition', choices=('bf16', 'sacq', 'int8'), required=True,
+                   help='int8 = W1.5A8 laptop path (gr00t_libero/laptop_a8) on the same SACQ install')
     p.add_argument('--task-index', type=int, required=True)
     p.add_argument('--root', type=Path, required=True)
     p.add_argument('--processor', type=Path, default=BUNDLE / 'processor')
@@ -142,7 +151,14 @@ def main():
             if not f.exists():
                 f.write_text(json.dumps(dict(status='PILOT_SKIPPED', episode_id=e)))
     profile = AsyncProfile(root / 'performance', f'task{a.task_index}')
-    accel = DefaultAcceleration(profile)
+    if a.condition == 'int8':
+        sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+        from gr00t_libero.laptop_a8.rollout import LaptopA8Acceleration
+        cfg = plan['laptop_a8']
+        accel = LaptopA8Acceleration(profile, [r['layer'] for r in plan['workshop_model']['gptq']], mode=cfg['mode'],
+                                     graph=cfg['graph'], verify_calls=cfg['verify_calls'])
+    else:
+        accel = DefaultAcceleration(profile)
     Path(plan['socket_root']).mkdir(parents=True, exist_ok=True)
     sys.argv = [plan['worker_source'], '--plan', str(plan_path), '--gpu', str(a.task_index)]
     torch.cuda.reset_peak_memory_stats()

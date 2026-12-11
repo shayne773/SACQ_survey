@@ -4,12 +4,18 @@ An opt-in INT8-activation path for the released GR00T N1.7 LIBERO Spatial SACQ m
 Blackwell laptop GPU (WSL2). It is separate from the RTX 4090 package in `../acceleration/`, does
 not change the BF16/A16 loaders or any default, and needs no retraining or recalibration.
 
-**Recipe** (the authors' A8 recipe): INT8 symmetric dynamic per-token activations
-(`s_x = amax/127`), per-output-row INT8 weights rounded from the exact BF16 SACQ reconstruction
-(`s_w = max|W_row|/127`), INT32 accumulation, `y = acc * s_x * s_w + bias`. This applies to all
-466 projection layers: 337 SACQ codebook layers (LLM 112, DiT 225), 105 frozen GPTQ background
-layers (vision 104, DiT `proj_out_2`) and 24 HQQ VL-self-attention layers. Attention, norms,
-embeddings and the two BF16 timestep-embedder linears are unchanged; there is no FP8.
+**Quantization scheme** (the authors' A8 scheme, no recalibration): INT8 symmetric dynamic
+per-token activations (`s_x = amax/127`), per-output-row INT8 weights rounded from the exact BF16
+SACQ reconstruction (`s_w = max|W_row|/127`), INT32 accumulation, `y = acc * s_x * s_w + bias`.
+
+**Layer coverage** (wider than the authors'): this path applies that scheme to all 466 projection
+layers: 337 SACQ codebook layers (LLM 112, DiT 225), 105 frozen GPTQ background layers (vision
+104, DiT `proj_out_2`) and 24 HQQ VL-self-attention layers. The authors' A8 recipe
+(`../acceleration/presets/final_w1p5a8.json`) puts INT8 on 441 projections (DiT 225, LLM 112,
+vision 104) and keeps the other 25 at A16: the 24 HQQ VL-self-attention layers and DiT
+`proj_out_2`. Every latency, action-difference and task-5 number below was measured with the
+466-layer coverage. Attention, norms, embeddings and the two BF16 timestep-embedder linears are
+unchanged; there is no FP8.
 
 ## Pieces
 

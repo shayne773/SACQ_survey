@@ -1,6 +1,6 @@
 """Triton kernels for the laptop (RTX 5080 Laptop, SM120) W1.5A8 path.
 
-Recipe (the authors' A8 recipe, no calibration): dynamic symmetric per-token INT8 activations,
+Quantization scheme (the authors' A8 scheme, no calibration): dynamic symmetric per-token INT8 activations,
 ``s_x = amax * (1/127)`` (1.0 for an all-zero row), ``q_x = rint(clamp(x / s_x, -127, 127))``;
 per-output-row INT8 weights ``q_w = rint(W * (1 / s_w))`` of the exact BF16 SACQ reconstruction W
 (``s_w`` from pack.py); INT32 accumulation; epilogue ``y = float(acc) * (s_x[m] * s_w[n]) + bias``.

@@ -273,6 +273,9 @@ def hqq_reference_forward(x, w, bias):
 def target_layers(model, background):
     """Every quantized projection layer of the installed W1.5A16 model that the INT8 path replaces.
 
+    466 layers: the authors' 441 A8 projections plus the 24 HQQ VL self-attention layers and
+    DiT ``proj_out_2``, which the authors' A8 recipe keeps at A16.
+
     background: names of the frozen GPTQ layers (the bundle's ``workshop_model['gptq']`` rows),
     which the A16 installer stores as dense BF16 ``nn.Linear``. Original BF16 layers that are
     not part of the quantized model (timestep embedder, embodiment encoders/decoder) are kept.

@@ -174,6 +174,6 @@ not updated by this software validation.
 
 [`laptop_a8/`](laptop_a8/README.md) is a separate, opt-in W1.5A8 path for a 16 GB RTX 5080 Laptop
 GPU: Triton kernels that decode the released SACQ payload on the fly into INT8 tensor-core
-GEMMs (the authors' A8 recipe, no recalibration), a load-time layer swap and a byte-checked
-whole-model CUDA Graph. It does not change this entrypoint or the 4090 `acceleration/` package;
+GEMMs (the authors' A8 quantization scheme, no recalibration, applied to 466 projection layers,
+25 more than the authors' 441), a load-time layer swap and a byte-checked whole-model CUDA Graph. It does not change this entrypoint or the 4090 `acceleration/` package;
 see its README for measured latency, accuracy checks and how to run it.

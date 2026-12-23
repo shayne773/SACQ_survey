@@ -196,7 +196,7 @@ def _names(names):
     return f'{len(names)} ({", ".join(names[:3])}{", ..." if len(names) > 3 else ""})'
 
 
-def fill(structure, path, mode='a8', device='cuda:0', verify=True):
+def fill(structure, path, mode='a8', device='cuda:0'):
     """Turn an unquantized ``meta`` structure into the packed model stored at ``path``, in place."""
     from safetensors import safe_open
     if mode not in MODES:
@@ -209,7 +209,7 @@ def fill(structure, path, mode='a8', device='cuda:0', verify=True):
     manifest = json.loads(manifest_path.read_text())
     if manifest.get('schema') != SCHEMA:
         raise ValueError(f'{manifest_path} is not a {SCHEMA} manifest')
-    if verify and sha256(path) != manifest['sha256']:
+    if sha256(path) != manifest['sha256']:
         raise ValueError(f'{path} does not match the checksum in {manifest_path.name}')
     with safe_open(path, framework='pt', device='cpu') as f:
         layout = json.loads((f.metadata() or {}).get('laptop_a8', '{}'))
@@ -299,7 +299,7 @@ def check_runtime_files(bundle, expected):
             raise ValueError(f'{path} differs from the file the model was converted with')
 
 
-def load_policy(path, bundle, workspace, mode='a8', device='cuda:0', verify=True, log=print):
+def load_policy(path, bundle, workspace, mode='a8', device='cuda:0', log=print):
     """Return (core Gr00tPolicy, Gr00tSimPolicyWrapper, audit) started from the complete packed file."""
     from . import harness, kernels
     bundle = Path(bundle).resolve()
@@ -309,9 +309,8 @@ def load_policy(path, bundle, workspace, mode='a8', device='cuda:0', verify=True
     clock = [time.monotonic()]
     model = build_structure(bundle)
     clock.append(time.monotonic())
-    layout, manifest = fill(model, path, mode, device, verify)
-    if verify:
-        check_runtime_files(bundle, layout['runtime_files'])
+    layout, manifest = fill(model, path, mode, device)
+    check_runtime_files(bundle, layout['runtime_files'])
     largest = 0
     if mode == 'a8':   # shared INT8 decode buffer, reserved up front as install.install does; a16 never uses it
         largest = max(s['in_features'] * s['out_features'] for s in layout['replaced'].values()
@@ -335,7 +334,7 @@ def load_policy(path, bundle, workspace, mode='a8', device='cuda:0', verify=True
         if settings['type'] == 'PackedLinear':
             counts[settings['source_kind']] = counts.get(settings['source_kind'], 0) + 1
     audit = dict(method='laptop_a8_standalone', mode=mode, file=str(path), sha256=manifest['sha256'],
-                 verified=verify, replaced=counts, packed_bytes=sum(manifest['bytes'].get(k, 0) for k in counts),
+                 replaced=counts, packed_bytes=sum(manifest['bytes'].get(k, 0) for k in counts),
                  scratch_bytes=largest, structure_seconds=round(clock[1] - clock[0], 2),
                  fill_seconds=round(clock[2] - clock[1], 2), resident_dense_copy=False,
                  bf16_linear_kept=sorted(n for n, m in model.named_modules() if isinstance(m, torch.nn.Linear)))

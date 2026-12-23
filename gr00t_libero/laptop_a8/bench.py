@@ -10,7 +10,8 @@ Subcommands (each runs in its own process; never run two GPU jobs at once on the
 * ``latency``  the five-row latency/memory table on the authors' metric.
 * ``compare``  action differences between conditions and the latency/memory table (from the
                ``latency`` outputs, which also save each condition's actions).
-* ``memory``   allocated, reserved and whole-GPU memory per phase: load, graph recording, inference.
+* ``memory``   allocated and reserved memory per phase (load, graph recording, inference), plus one
+               whole-GPU reading at the end of each phase (desktop included).
 
 ``latency`` and ``memory`` take ``--standalone FILE`` to start from the complete packed file
 (standalone.py) instead of the BF16 checkpoint; their outputs are then named ``<condition>_file``.
@@ -23,8 +24,6 @@ import itertools
 import json
 import os
 from pathlib import Path
-import subprocess
-import threading
 import time
 
 import torch
@@ -286,34 +285,6 @@ def _label(a):
     return a.condition + ('_file' if a.standalone else '')
 
 
-class DeviceSampler:
-    """Whole-GPU used memory from nvidia-smi (desktop included), sampled in the background."""
-
-    def __init__(self, interval_ms=100):
-        self.samples = []
-        self.process = subprocess.Popen(
-            ['nvidia-smi', '--id=0', '--query-gpu=memory.used', '--format=csv,noheader,nounits', f'-lms={interval_ms}'],
-            stdout=subprocess.PIPE, text=True)
-        threading.Thread(target=self._read, daemon=True).start()
-
-    def _read(self):
-        for line in self.process.stdout:
-            self.samples.append(int(line))
-
-    def take(self, count=3):
-        """Wait for `count` new samples, then return and clear the window: (last, peak) in MiB."""
-        need = len(self.samples) + count
-        while len(self.samples) < need:
-            if self.process.poll() is not None:
-                raise RuntimeError('nvidia-smi stopped')
-            time.sleep(0.02)
-        window, self.samples = self.samples, []
-        return window[-1], max(window)
-
-    def close(self):
-        self.process.terminate()
-
-
 def _graph_pool():
     """Reserved and allocated bytes in private (CUDA Graph) allocator pools."""
     private = [s for s in torch.cuda.memory_snapshot() if tuple(s['segment_pool_id']) != (0, 0)]
@@ -328,8 +299,6 @@ def cmd_memory(a):
     _threads(a.threads)
     torch.backends.cuda.matmul.allow_tf32 = False
     clock = lambda: time.clock_gettime(time.CLOCK_MONOTONIC_RAW)  # noqa: E731
-    device = DeviceSampler()
-    baseline = device.take(10)[0]
     label, phases, error = _label(a), {}, None
     if a.allocator_cap_gb:
         total = torch.cuda.get_device_properties(0).total_memory
@@ -362,28 +331,27 @@ def cmd_memory(a):
             seconds = clock() - start
             peak = dict(peak_allocated=torch.cuda.max_memory_allocated(), peak_reserved=torch.cuda.max_memory_reserved())
             gc.collect()
-            used, used_peak = device.take()
+            free, total = torch.cuda.mem_get_info()
             phases[phase] = dict(seconds=round(seconds, 2), allocated=torch.cuda.memory_allocated(),
                                  reserved=torch.cuda.memory_reserved(), **peak,
-                                 device_used_MiB=used, device_peak_MiB=used_peak, graph_pool=_graph_pool())
+                                 end_of_phase_device_used=total - free, graph_pool=_graph_pool())
             torch.cuda.reset_peak_memory_stats()
     except torch.OutOfMemoryError as e:
         error = dict(phase=phase, message=str(e).split(' See documentation')[0],
                      peak_allocated=torch.cuda.max_memory_allocated(), peak_reserved=torch.cuda.max_memory_reserved())
-    device.close()
-    res = dict(condition=label, allocator_cap_gb=a.allocator_cap_gb, ok=error is None, error=error,
-               device_baseline_MiB=baseline, phases=phases,
+    res = dict(condition=label, allocator_cap_gb=a.allocator_cap_gb, ok=error is None, error=error, phases=phases,
                process_peak_reserved=max(p['peak_reserved'] for p in [*phases.values(), error] if p),
                process_peak_allocated=max(p['peak_allocated'] for p in [*phases.values(), error] if p),
                laptop_a8=None if 'built' not in state else state['built'][3].get('laptop_a8'),
-               note='allocated/reserved are PyTorch allocator bytes; device_* is nvidia-smi for the whole GPU '
-                    '(desktop and CUDA context included). The allocator cap limits PyTorch only.')
+               note='allocated/reserved are PyTorch allocator bytes; end_of_phase_device_used is one '
+                    'whole-GPU reading in bytes at the end of the phase (desktop and CUDA context included), '
+                    'not a peak. The allocator cap limits PyTorch only.')
     out = Path(a.output)
     out.mkdir(parents=True, exist_ok=True)
     cap = f'_cap{a.allocator_cap_gb:g}' if a.allocator_cap_gb else ''
     (out / f'memory_{label}{cap}.json').write_text(json.dumps(res, indent=1) + '\n')
     print(json.dumps({k: res[k] for k in ('condition', 'allocator_cap_gb', 'ok', 'error', 'process_peak_reserved',
-                                          'process_peak_allocated', 'device_baseline_MiB')}))
+                                          'process_peak_allocated')}))
 
 
 def cmd_latency(a):

@@ -74,9 +74,9 @@ class StandaloneTests(unittest.TestCase):
         manifest['sha256'] = standalone.sha256(self.path)
         self.path.with_suffix('.json').write_text(json.dumps(manifest))
 
-    def load(self, mode='a8', device='cpu', **kwargs):
+    def load(self, mode='a8', device='cpu'):
         model = structure()
-        standalone.fill(model, self.path, mode, device, **kwargs)
+        standalone.fill(model, self.path, mode, device)
         return model
 
     def test_round_trip_restores_every_tensor_for_both_modes(self):

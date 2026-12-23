@@ -2,6 +2,7 @@
 
 Loads the original BF16 checkpoint and, for SACQ, installs the released W1.5A16 overlays and
 frozen GPTQ background with the repository's unchanged installer (model_install.install).
+``build`` can instead start from a complete packed file (standalone.py), which skips both steps.
 Used by bench.py and the laptop eval driver; no scientific setting is chosen here.
 """
 import copy

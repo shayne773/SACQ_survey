@@ -117,8 +117,8 @@ Measured on the same laptop, each row in a fresh process, whole-model graph incl
 
 Actions are byte-identical to the original load path for both versions (5 captured Spatial
 observations × 4 noise draws). Reserved memory is PyTorch's allocator only: the CUDA context and
-the desktop come on top. The cap also limits PyTorch only, and says nothing about speed on a
-smaller GPU. The peak is reached while the graph is recorded; one graph's private pool is 50 MB.
+the desktop come on top. The cap (`bench.py memory --allocator-cap-gb`) also limits PyTorch only, and
+says nothing about speed on a smaller GPU. The peak is reached while the graph is recorded; one graph's private pool is 50 MB.
 Compare latency only within this table: the laptop's power state moves it between sessions.
 
 What is in the file (985,216,122 bytes; 3,236 tensors):

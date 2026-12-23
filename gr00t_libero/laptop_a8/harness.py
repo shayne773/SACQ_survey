@@ -103,11 +103,28 @@ def noise_injection(model):
     return NoiseInjection(model.action_head)
 
 
-def build(bundle, workspace, condition, log=print):
-    """Load the policy and apply one benchmark condition. Returns (core, policy, injection, info)."""
+def build(bundle, workspace, condition, log=print, standalone=None):
+    """Load the policy and apply one benchmark condition. Returns (core, policy, injection, info).
+
+    standalone: optional complete packed file (standalone.py) to start from instead of the BF16
+    checkpoint plus installer; only for the PackedLinear conditions (a8*, a16_fused*).
+    """
     import torch
     if condition not in CONDITIONS:
         raise ValueError(condition)
+    if standalone is not None:
+        if not condition.startswith(('a8', 'a16_fused')):
+            raise ValueError(f'{condition} cannot start from a complete packed file')
+        from . import standalone as packed_file
+        core, policy, audit = packed_file.load_policy(
+            standalone, bundle, workspace, mode='a8' if condition.startswith('a8') else 'a16', log=log)
+        inj = noise_injection(core.model)
+        info = dict(condition=condition, description=f'{CONDITIONS[condition]}, from the complete packed file',
+                    install=audit['method'], laptop_a8=audit)
+        if condition.endswith('_graph'):
+            from .graph import GraphedGetAction
+            info['_graph'] = GraphedGetAction(core.model, inj).install()
+        return core, policy, inj, info
     base = 'bf16' if condition.startswith('bf16') else 'sacq'
     core, policy, audit = load(bundle, workspace, base)
     model = core.model

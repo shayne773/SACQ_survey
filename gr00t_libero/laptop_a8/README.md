@@ -27,8 +27,9 @@ unchanged; there is no FP8.
 | `linear.py` | `PackedLinear` drop-in module, with activation reuse for sibling q/k/v and gate/up layers. |
 | `install.py` | Swaps the layers in after the repository's SACQ installer (`model_install.install`). |
 | `graph.py` | `GraphedGetAction`: one CUDA Graph for the whole `get_action` (vision, LLM, VL self-attention, four DiT denoising steps). The host-sync sites of the Qwen3-VL forward are recorded once and replayed as constants. Graph output is required to equal eager output byte for byte. One graph per instruction/shape key. |
+| `standalone.py` | The complete packed file: saves every tensor of the installed model once, then starts W1.5A8 or W1.5A16 from that file without loading the original model (see [below](#start-from-one-complete-packed-file)). |
 | `rollout.py` | `ACCEL` hook for the seed17 rollout runtime (`run_eval.py --condition int8`). The first 3 replays are re-run eagerly and must match. |
-| `harness.py`, `bench.py` | Loader/conditions and measurements: `kernels`, `tune`, `latency`, `profile`, `layers`, `compare`. |
+| `harness.py`, `bench.py` | Loader/conditions and measurements: `kernels`, `tune`, `latency`, `memory`, `profile`, `layers`, `compare`. |
 
 ## Results (laptop measurement)
 
@@ -59,7 +60,8 @@ over the current A16 path. Per-call GPU kernel time (eager profile) is 58.9 ms f
 attention, norms, element-wise ops and copies is unchanged.
 
 All SACQ-derived rows peak at 10.26 GB while loading, because the existing installer loads the
-BF16 checkpoint first; steady device use with INT8 + graph is 4.7 GB including the desktop.
+BF16 checkpoint first (starting from the [complete packed file](#start-from-one-complete-packed-file)
+avoids this); steady device use with INT8 + graph is 4.7 GB including the desktop.
 Without a graph the INT8 path is launch-bound: about 1,140 layer calls per policy call, each
 making 2–3 Triton launches from Python. Use it with the graph.
 
@@ -91,12 +93,69 @@ nothing collapsed; it does not establish success-rate parity with W1.5A16 or BF1
 500-episode LIBERO Spatial check of the INT8 path has not been run.** Policy time in that rollout
 was 48.8 ms per call over 2,198 graph replays, after 3 byte-checked verification calls.
 
+## Start from one complete packed file
+
+`pack.py`'s file holds only the 466 packed layers, so the BF16 model still has to load first. The
+complete packed file holds everything the model needs at run time. After one conversion, both
+W1.5A8 and W1.5A16 (fused-decode kernels) start from the same file. The original weights are not
+read and never reach the GPU.
+
+Measured on the same laptop, each row in a fresh process, whole-model graph included (GB = 1e9 bytes):
+
+| | W1.5A8, original load | W1.5A8, from the file | W1.5A16, original load | W1.5A16, from the file |
+|---|---:|---:|---:|---:|
+| Weight files read | 13.0 GB | **0.985 GB** | 13.0 GB | **0.985 GB** |
+| **Peak reserved, start to inference** | 10.30 GB | **1.15 GB** | 10.30 GB | **1.15 GB** |
+| Peak allocated, start to inference | 10.26 GB | 1.07 GB | 10.26 GB | 1.06 GB |
+| Steady reserved / allocated | 3.29 / 1.05 GB | 1.12 / 1.04 GB | 3.29 / 1.05 GB | 1.10 / 1.02 GB |
+| Load time (files already in the page cache) | 22.0 s | 6.4 s | 20.6 s | 6.4 s |
+| Model call, median | 48.6 ms | 48.2 ms | 80.9 ms | 80.0 ms |
+| PyTorch allocator capped at 2 GB | out of memory | runs | out of memory | runs |
+| PyTorch allocator capped at 4 GB | out of memory | not needed | out of memory | not needed |
+
+Actions are byte-identical to the original load path for both versions (5 captured Spatial
+observations × 4 noise draws). Reserved memory is PyTorch's allocator only: the CUDA context and
+the desktop come on top. The cap also limits PyTorch only, and says nothing about speed on a
+smaller GPU. The peak is reached while the graph is recorded; one graph's private pool is 50 MB.
+Compare latency only within this table: the laptop's power state moves it between sessions.
+
+What is in the file (985,216,122 bytes; 3,236 tensors):
+
+| Part | MB |
+|---|---:|
+| 337 SACQ codebook layers | 421.9 |
+| 105 GPTQ layers | 236.2 |
+| 24 HQQ layers | 114.0 |
+| Token embedding table (4-bit, as the installer leaves it) | 175.0 |
+| Everything else, 16-bit (one embodiment's encoders/decoder, position tables, timestep embedder, norms) | 37.4 |
+| File header | 0.8 |
+
+```bash
+# once; this step still loads the original model and needs about 10.3 GB of free GPU memory
+$PY -m gr00t_libero.laptop_a8.standalone --bundle $BUNDLE --workspace $WS --output spatial.safetensors
+# start from the file: byte check, latency and memory (condition a8_graph or a16_fused_graph)
+$PY -m gr00t_libero.laptop_a8.bench latency --condition a8_graph --standalone spatial.safetensors --output results/
+$PY -m gr00t_libero.laptop_a8.bench memory --condition a8_graph --standalone spatial.safetensors --output results/
+$PY -m gr00t_libero.laptop_a8.bench compare --output results/   # a8_graph_file vs a8_graph, if both were run
+```
+
+In code: `standalone.load_policy(file, bundle, workspace, mode='a8')` (or `'a16'`) returns the
+policy; wrap it with `graph.GraphedGetAction` as `harness.build` does.
+
+A start needs the `.safetensors` file, the `.json` manifest next to it, the prepared workspace
+sources, and these small bundle files, whose checksums are checked: `model/{config,processor_config,statistics,embodiment_id}.json`
+and `processor/{config,preprocessor_config,video_preprocessor_config,chat_template,tokenizer,tokenizer_config,vocab}.json`
+plus `processor/merges.txt`. It does not need the model weights in `model/` or `processor/`, or
+`quantized/`. The load refuses a changed file and any missing, extra or misshapen tensor.
+
+The rollout driver (`run_eval.py --condition int8`) still uses the original load path.
+
 ## Run
 
 ```bash
 # SACQ_LAB laid out as in experiments/gr00t_spatial_laptop_eval/README.md (bundles/sacq, ws, policy env);
 # PY is that policy env's python, and CC must point at a gcc for Triton.
-$PY -m unittest tests.test_laptop_a8_pack tests.test_laptop_a8_kernels
+$PY -m unittest tests.test_laptop_a8_pack tests.test_laptop_a8_kernels tests.test_laptop_a8_standalone
 $PY -m gr00t_libero.laptop_a8.bench latency --condition a8_graph --output results/   # one GPU job at a time
 $PY -m gr00t_libero.laptop_a8.bench layers --output results/
 $PY -m gr00t_libero.laptop_a8.bench compare --output results/

@@ -10,6 +10,12 @@ Subcommands (each runs in its own process; never run two GPU jobs at once on the
 * ``latency``  the five-row latency/memory table on the authors' metric.
 * ``compare``  action differences between conditions and the latency/memory table (from the
                ``latency`` outputs, which also save each condition's actions).
+* ``memory``   allocated and reserved memory per phase (load, graph recording, inference), plus the
+               device use ``torch.cuda.mem_get_info()`` reports at the end of each phase. Under WSL2
+               that was observed not to count other processes or the desktop: not a whole-GPU total.
+
+``latency`` and ``memory`` take ``--standalone FILE`` to start from the complete packed file
+(standalone.py) instead of the BF16 checkpoint; their outputs are then named ``<condition>_file``.
 
 Model subcommands take ``--bundle`` (inference-spatial-v1) and ``--workspace`` (prepared sources),
 defaulting to ``$SACQ_LAB/bundles/sacq`` and ``$SACQ_LAB/ws``. Conditions: see harness.CONDITIONS.
@@ -276,6 +282,80 @@ def _actions_of(policy_out):
                       for k in sorted(action)], dim=-1)
 
 
+def _label(a):
+    return a.condition + ('_file' if a.standalone else '')
+
+
+def _graph_pool():
+    """Reserved and allocated bytes in private (CUDA Graph) allocator pools."""
+    private = [s for s in torch.cuda.memory_snapshot() if tuple(s['segment_pool_id']) != (0, 0)]
+    return dict(reserved=sum(s['total_size'] for s in private), allocated=sum(s['allocated_size'] for s in private))
+
+
+def cmd_memory(a):
+    """Memory of one fresh process per phase. Peak counters are reset between phases; bytes throughout."""
+    import gc
+    from . import harness
+    bundle, workspace = _paths(a)
+    _threads(a.threads)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    clock = lambda: time.clock_gettime(time.CLOCK_MONOTONIC_RAW)  # noqa: E731
+    label, phases, error = _label(a), {}, None
+    if a.allocator_cap_gb:
+        total = torch.cuda.get_device_properties(0).total_memory
+        torch.cuda.set_per_process_memory_fraction(a.allocator_cap_gb * 1e9 / total)
+    state = {}
+
+    def load():
+        state['built'] = harness.build(bundle, workspace, a.condition, standalone=a.standalone)
+
+    def first_call():
+        core, policy, inj, _ = state['built']
+        state['obs'] = harness.first_observation(harness.read_request(bundle), 0)
+        state['noise'] = _noise(core.model, 1234)
+        call()
+
+    def call():
+        _, policy, inj, _ = state['built']
+        with torch.inference_mode(), inj.selected(state['noise']):
+            policy.get_action(state['obs'])
+
+    def inference():
+        for _ in range(20):
+            call()
+    phase = None
+    try:
+        for phase, fn in (('load', load), ('graph_recording', first_call), ('inference', inference)):
+            start = clock()
+            fn()
+            torch.cuda.synchronize()
+            seconds = clock() - start
+            peak = dict(peak_allocated=torch.cuda.max_memory_allocated(), peak_reserved=torch.cuda.max_memory_reserved())
+            gc.collect()
+            free, total = torch.cuda.mem_get_info()
+            phases[phase] = dict(seconds=round(seconds, 2), allocated=torch.cuda.memory_allocated(),
+                                 reserved=torch.cuda.memory_reserved(), **peak,
+                                 end_of_phase_device_used=total - free, graph_pool=_graph_pool())
+            torch.cuda.reset_peak_memory_stats()
+    except torch.OutOfMemoryError as e:
+        error = dict(phase=phase, message=str(e).split(' See documentation')[0],
+                     peak_allocated=torch.cuda.max_memory_allocated(), peak_reserved=torch.cuda.max_memory_reserved())
+    res = dict(condition=label, allocator_cap_gb=a.allocator_cap_gb, ok=error is None, error=error, phases=phases,
+               process_peak_reserved=max(p['peak_reserved'] for p in [*phases.values(), error] if p),
+               process_peak_allocated=max(p['peak_allocated'] for p in [*phases.values(), error] if p),
+               laptop_a8=None if 'built' not in state else state['built'][3].get('laptop_a8'),
+               note='allocated/reserved are PyTorch allocator bytes; end_of_phase_device_used is the '
+                    'device use in bytes that torch.cuda.mem_get_info() reports at the end of the phase, not a '
+                    'peak. Under WSL2 it was observed not to count other processes or the desktop, so it is '
+                    'not a whole-GPU total. The allocator cap limits PyTorch only.')
+    out = Path(a.output)
+    out.mkdir(parents=True, exist_ok=True)
+    cap = f'_cap{a.allocator_cap_gb:g}' if a.allocator_cap_gb else ''
+    (out / f'memory_{label}{cap}.json').write_text(json.dumps(res, indent=1) + '\n')
+    print(json.dumps({k: res[k] for k in ('condition', 'allocator_cap_gb', 'ok', 'error', 'process_peak_reserved',
+                                          'process_peak_allocated')}))
+
+
 def cmd_latency(a):
     """One condition: model-call wall (authors' metric), policy-call wall, memory, and the action set."""
     from . import harness
@@ -283,8 +363,9 @@ def cmd_latency(a):
     _threads(a.threads)
     torch.backends.cuda.matmul.allow_tf32 = False
     t0 = time.perf_counter()
-    core, policy, inj, info = harness.build(bundle, workspace, a.condition)
+    core, policy, inj, info = harness.build(bundle, workspace, a.condition, standalone=a.standalone)
     model = core.model
+    label = _label(a)
     load_s = time.perf_counter() - t0
     mem_loaded = _memory()
     request = harness.read_request(bundle)
@@ -323,10 +404,10 @@ def cmd_latency(a):
                 acts.append(_actions_of(policy.get_action(o)))
     out_dir = Path(a.output)
     out_dir.mkdir(parents=True, exist_ok=True)
-    torch.save(dict(condition=a.condition, fixed_action_pred=ref, action_pred=torch.cat(preds), actions=torch.cat(acts),
-                    n_obs=n_obs, noise_seeds=a.noise_seeds), out_dir / f'actions_{a.condition}.pt')
+    torch.save(dict(condition=label, fixed_action_pred=ref, action_pred=torch.cat(preds), actions=torch.cat(acts),
+                    n_obs=n_obs, noise_seeds=a.noise_seeds), out_dir / f'actions_{label}.pt')
     graph = info.get('_graph')
-    res = dict(condition=a.condition, description=info['description'], gpu=torch.cuda.get_device_name(),
+    res = dict(condition=label, description=info['description'], gpu=torch.cuda.get_device_name(),
                torch=torch.__version__, threads=a.threads, load_seconds=round(load_s, 1),
                first_call_seconds=round(first_call_s, 2),
                model_call=model_wall, policy_call=policy_wall, memory_after_load=mem_loaded,
@@ -338,7 +419,7 @@ def cmd_latency(a):
                metric='synchronized wall of model.get_action(inputs) on the captured Spatial request, batch 1, '
                       '4 denoising steps, fixed observation and noise, 5 warmups + 20 measured; inputs are the '
                       'collated CPU tensors (processor/collation excluded, the host-to-device copy included)')
-    (out_dir / f'latency_{a.condition}.json').write_text(json.dumps(res, indent=1) + '\n')
+    (out_dir / f'latency_{label}.json').write_text(json.dumps(res, indent=1) + '\n')
     print(json.dumps({k: res[k] for k in ('condition', 'model_call', 'policy_call', 'memory_after_inference')}))
 
 
@@ -351,10 +432,12 @@ def cmd_compare(a):
     def diff(x, y):
         e = (x - y)
         return dict(max_abs=float(e.abs().max()), mean_abs=float(e.abs().mean()),
-                    rel_l2=float(e.norm() / y.norm().clamp_min(1e-12)), identical=bool(torch.equal(x, y)))
+                    rel_l2=float(e.norm() / y.norm().clamp_min(1e-12)), identical=bool(torch.equal(x, y)),
+                    byte_identical=x.numpy().tobytes() == y.numpy().tobytes())
     pairs = [('bf16_graph', 'bf16'), ('a8_graph', 'a8'), ('a16_fused_graph', 'a16_fused'), ('a16_current', 'a16_eager'),
              ('a16_fused', 'a16_current'), ('a8', 'a16_current'), ('a8', 'bf16'), ('a16_current', 'bf16'),
-             ('a8_graph', 'a16_current'), ('a8_graph', 'bf16')]
+             ('a8_graph', 'a16_current'), ('a8_graph', 'bf16'), ('a8_graph_file', 'a8_graph'),
+             ('a16_fused_graph_file', 'a16_fused_graph')]
     out = dict(pairs=[])
     for x, y in pairs:
         if x in acts and y in acts:
@@ -563,19 +646,23 @@ def main():
     t.add_argument('--fresh', action='store_true')
     k = sub.add_parser('kernels')
     k.add_argument('--output', required=True)
-    for name in ('latency', 'profile', 'layers', 'compare'):
+    for name in ('latency', 'memory', 'profile', 'layers', 'compare'):
         c = sub.add_parser(name)
         c.add_argument('--output', required=True, help='results directory')
         c.add_argument('--bundle')
         c.add_argument('--workspace')
         c.add_argument('--threads', type=int, default=2)
-        if name in ('latency', 'profile'):
+        if name in ('latency', 'memory', 'profile'):
             c.add_argument('--condition', required=True)
+        if name in ('latency', 'memory'):
+            c.add_argument('--standalone', type=Path, help='start from this complete packed file')
+        if name == 'memory':
+            c.add_argument('--allocator-cap-gb', type=float, help='cap the PyTorch allocator (GB = 1e9 bytes)')
         if name == 'latency':
             c.add_argument('--noise-seeds', type=int, default=4)
     a = ap.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = False
-    dict(tune=cmd_tune, kernels=cmd_kernels, latency=cmd_latency, profile=cmd_profile, layers=cmd_layers,
+    dict(tune=cmd_tune, kernels=cmd_kernels, latency=cmd_latency, memory=cmd_memory, profile=cmd_profile, layers=cmd_layers,
          compare=cmd_compare)[a.cmd](a)
 
 

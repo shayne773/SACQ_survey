@@ -61,7 +61,9 @@ attention, norms, element-wise ops and copies is unchanged.
 
 All SACQ-derived rows peak at 10.26 GB while loading, because the existing installer loads the
 BF16 checkpoint first (starting from the [complete packed file](#start-from-one-complete-packed-file)
-avoids this); steady device use with INT8 + graph is 4.7 GB including the desktop.
+avoids this); steady device use with INT8 + graph is 4.7 GB as reported by
+`torch.cuda.mem_get_info()`. Under WSL2 that reading was observed not to count other processes or
+the desktop, so it is not a whole-GPU total.
 Without a graph the INT8 path is launch-bound: about 1,140 layer calls per policy call, each
 making 2–3 Triton launches from Python. Use it with the graph.
 

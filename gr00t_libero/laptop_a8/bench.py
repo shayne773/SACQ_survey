@@ -10,8 +10,9 @@ Subcommands (each runs in its own process; never run two GPU jobs at once on the
 * ``latency``  the five-row latency/memory table on the authors' metric.
 * ``compare``  action differences between conditions and the latency/memory table (from the
                ``latency`` outputs, which also save each condition's actions).
-* ``memory``   allocated and reserved memory per phase (load, graph recording, inference), plus one
-               whole-GPU reading at the end of each phase (desktop included).
+* ``memory``   allocated and reserved memory per phase (load, graph recording, inference), plus the
+               device use ``torch.cuda.mem_get_info()`` reports at the end of each phase. Under WSL2
+               that was observed not to count other processes or the desktop: not a whole-GPU total.
 
 ``latency`` and ``memory`` take ``--standalone FILE`` to start from the complete packed file
 (standalone.py) instead of the BF16 checkpoint; their outputs are then named ``<condition>_file``.
@@ -343,9 +344,10 @@ def cmd_memory(a):
                process_peak_reserved=max(p['peak_reserved'] for p in [*phases.values(), error] if p),
                process_peak_allocated=max(p['peak_allocated'] for p in [*phases.values(), error] if p),
                laptop_a8=None if 'built' not in state else state['built'][3].get('laptop_a8'),
-               note='allocated/reserved are PyTorch allocator bytes; end_of_phase_device_used is one '
-                    'whole-GPU reading in bytes at the end of the phase (desktop and CUDA context included), '
-                    'not a peak. The allocator cap limits PyTorch only.')
+               note='allocated/reserved are PyTorch allocator bytes; end_of_phase_device_used is the '
+                    'device use in bytes that torch.cuda.mem_get_info() reports at the end of the phase, not a '
+                    'peak. Under WSL2 it was observed not to count other processes or the desktop, so it is '
+                    'not a whole-GPU total. The allocator cap limits PyTorch only.')
     out = Path(a.output)
     out.mkdir(parents=True, exist_ok=True)
     cap = f'_cap{a.allocator_cap_gb:g}' if a.allocator_cap_gb else ''

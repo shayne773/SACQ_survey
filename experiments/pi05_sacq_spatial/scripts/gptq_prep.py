@@ -70,6 +70,11 @@ def add_rows(fm, rows):
         fm.add(rows)
 
 
+def bank_complete(bank, names):
+    """Both widths are needed: they are saved one after the other, so an interruption can leave only the 4-bit file."""
+    return all((bank / f"gptq{bits}" / f"{n}.pt").exists() for n in names for bits in (4, 3))
+
+
 class Ctx:
     def __init__(self, model):
         self.prefix_valid = None
@@ -131,8 +136,7 @@ def main():
     for pi, pas in enumerate(passes):
         if only is not None and pi not in only:
             continue
-        todo = [g for g in pas if not all((out_bank / "gptq4" / f"{n}.pt").exists() for n in g[1])
-                or g[2] == "vision"]
+        todo = [g for g in pas if g[2] == "vision" or not bank_complete(out_bank, g[1])]
         if not todo:
             print(f"[gptq] pass {pi}: all outputs exist", flush=True)
             continue

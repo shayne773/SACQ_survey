@@ -28,7 +28,7 @@ separately from the Git source tree. Model checkpoints, teacher caches and inter
 are not included in these observation archives.
 
 [archives.json](archives.json) records archive filenames, compressed sizes and
-SHA-256 hashes. The four archives total **2.263 GB**. Every archived request was
+SHA-256 hashes. The four archives total **2.262 GB**. Every archived request was
 checked against the file manifest after compression.
 
 

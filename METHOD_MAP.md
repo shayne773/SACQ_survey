@@ -50,4 +50,6 @@ The [experiment map](experiments/gr00t_libero/README.md) links recorded latency
 and success results to immutable settings and source identities.
 The [opt-in A8 overlay](gr00t_libero/acceleration/README.md) contains the selected
 INT8/CUDA/Triton implementation and frozen launch choices. Its source staging and
-installer are CPU-tested; the relocated runtime has not been GPU-revalidated.
+installer are CPU-tested, and the relocated runtime passed the fixed-input
+full-model check on an RTX 4090 ([validation](VALIDATION.md)). It has no new
+success-rate evaluation.

@@ -2,6 +2,7 @@
 # memwatch.sh LOG [interval] [kill_threshold_used_gb]
 # Logs used/available RAM and per-process RSS of the lab's python processes; terminates simulator/pipeline python
 # processes if used RAM exceeds the threshold (guard against the WSL OOM killer).
+source "$(dirname "$0")/guard_lib.sh"
 LOG=$1; INT=${2:-5}; LIMIT=${3:-22}
 PAT="openpi/.venv/bin/python"
 while true; do
@@ -12,8 +13,8 @@ while true; do
   echo "$(date +%H:%M:%S) used=${used}MB avail=${avail}MB py_procs=$n py_rss_sum=${rss}MB top=$top" >> "$LOG"
   if [ "$used" -gt $((LIMIT*1024)) ]; then
     echo "$(date +%H:%M:%S) GUARD: used ${used}MB > ${LIMIT}GB, terminating python runs" >> "$LOG"
-    pkill -TERM -f "scripts/[a-z_0-9]+\.py" ; sleep 5
-    pkill -KILL -f "scripts/[a-z_0-9]+\.py"
+    pkill -TERM -f "$LAB_PAT" ; sleep 5
+    pkill -KILL -f "$LAB_PAT"
   fi
   sleep "$INT"
 done

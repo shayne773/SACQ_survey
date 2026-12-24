@@ -1,6 +1,6 @@
 """One-time conversion of the released Spatial SACQ model into the laptop packed layout.
 
-Two weight formats, both decoded on the fly inside the GEMM (kernels.py); neither keeps a
+Three weight formats, all decoded on the fly inside the GEMM (kernels.py); none keeps a
 resident expanded BF16 (or INT8) weight copy:
 
 * ``codebook``: the released SACQ overlay layers (``PrecomputedPackedVectorCodebookLinear``),
@@ -16,7 +16,7 @@ resident expanded BF16 (or INT8) weight copy:
   zero and scale per 64-group, decoded as ``bf16(bf16(q - zero) * scale)`` like HQQ's
   dequantize); checked bit for bit against the module's dequantized weight.
 
-Both formats also carry the A8 recipe's per-output-row INT8 weight scale
+All formats also carry the A8 recipe's per-output-row INT8 weight scale
 ``s_w[n] = max_k |W[n, k]| / 127`` (FP32, 1.0 for an all-zero row) computed from the exact
 BF16 reconstruction, and its FP32 reciprocal used by the decoder (``rint(W * (1 / s_w))``).
 Nothing is trained or calibrated; the reconstructed BF16 weights equal the W1.5A16 weights.
@@ -24,7 +24,6 @@ Nothing is trained or calibrated; the reconstructed BF16 weights equal the W1.5A
 import argparse
 import hashlib
 import json
-import math
 from pathlib import Path
 
 import torch
@@ -110,9 +109,7 @@ def pack_codebook(module_or_payload, bias=None):
     if codebook.shape != (1 << bits, 4):
         raise ValueError(f'Codebook shape {tuple(codebook.shape)} does not match {bits}-bit indices')
     shift = torch.as_tensor(get('shift'), dtype=torch.bfloat16).to(device).reshape(())
-    if isinstance(src, dict):
-        bias = bias
-    else:
+    if not isinstance(src, dict):
         bias = getattr(src, 'bias', None)
     p = dict(format=FORMAT_CODEBOOK, out_features=n, in_features=k, index_bits=bits,
              words=words.view(torch.int32), codebook=codebook.view(torch.int64).reshape(-1),

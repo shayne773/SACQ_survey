@@ -1,8 +1,10 @@
 """CPU checks of the laptop A8 packed layout: lossless round trips, no GPU required."""
-import math
+from argparse import Namespace
+import os
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
@@ -11,7 +13,7 @@ except ImportError:  # The numerical core's minimal environment may lack torch.
     torch = None
 
 if torch is not None:
-    from gr00t_libero.laptop_a8 import pack
+    from gr00t_libero.laptop_a8 import bench, pack
 
 
 def bitpack(indices, bits):
@@ -105,6 +107,20 @@ class AffinePackTests(unittest.TestCase):
         w[0, 1:64] = w[0, 1:64].abs() + 0.01
         with self.assertRaises(ValueError):
             pack.pack_affine4(w)
+
+
+@unittest.skipIf(torch is None, 'torch required')
+class BenchPathTests(unittest.TestCase):
+    def test_missing_lab_and_paths_are_named_instead_of_guessed(self):
+        with patch.dict(os.environ):
+            os.environ.pop('SACQ_LAB', None)
+            for given in (dict(bundle=None, workspace=None), dict(bundle='/b', workspace=None)):
+                with self.assertRaisesRegex(SystemExit, 'SACQ_LAB'):
+                    bench._paths(Namespace(**given))
+            self.assertEqual(bench._paths(Namespace(bundle='/b', workspace='/w')), (Path('/b'), Path('/w')))
+            os.environ['SACQ_LAB'] = '/lab'
+            self.assertEqual(bench._paths(Namespace(bundle=None, workspace='/w')),
+                             (Path('/lab/bundles/sacq'), Path('/w')))
 
 
 if __name__ == '__main__':

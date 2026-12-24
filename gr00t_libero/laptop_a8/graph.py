@@ -21,7 +21,6 @@ copied into a static buffer. Each graph has its own memory pool and outputs are 
 after replay. Only transformers 4.57.3's Qwen3-VL code path is supported.
 """
 import contextlib
-import types
 from collections import OrderedDict
 
 import torch

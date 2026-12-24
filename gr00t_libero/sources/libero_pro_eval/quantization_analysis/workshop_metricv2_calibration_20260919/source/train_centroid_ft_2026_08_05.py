@@ -14,6 +14,7 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 import torch.distributed as dist
+from torch.utils.checkpoint import checkpoint
 import os as _os
 
 PROJ = Path("@WORKSPACE@/libero_pro_eval")
@@ -194,7 +195,7 @@ class QuantLinear(nn.Module):
             "shift",
             torch.as_tensor(packed.get("shift", 0.0), device=device, dtype=torch.bfloat16),
         )
-        idx = packed["indices"].to(torch.long)
+        idx = packed["indices"].to(torch.int32)  # int64 would double the memory of the largest buffer
         self.register_buffer("idx", idx.to(device))
         self._wc = None          # 스텝 내 W 캐시 (매 샘플 시작 시 무효화)
         if bias is not None:
@@ -203,6 +204,14 @@ class QuantLinear(nn.Module):
             self.bias = None
 
     def weight_(self):
+        # Without this, backward would keep the gathered vectors (as large as the
+        # BF16 weight) of every layer.  Rebuilding them gives the same values: the
+        # parameters change only after backward, and nothing here is random.
+        if torch.is_grad_enabled():
+            return checkpoint(self._rebuild, use_reentrant=False, preserve_rng_state=False)
+        return self._rebuild()
+
+    def _rebuild(self):
         # Match packed deployment arithmetic exactly while retaining FP32 master
         # parameters for AdamW.  Casting remains differentiable, so gradients
         # flow to the master codebook/scales through the BF16 storage simulation.

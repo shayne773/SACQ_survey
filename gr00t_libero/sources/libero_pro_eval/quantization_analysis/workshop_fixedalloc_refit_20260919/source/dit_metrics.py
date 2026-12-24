@@ -127,6 +127,7 @@ def main(*, google=False):
         gc.collect(); torch.cuda.empty_cache()
 
     pair = defaultdict(list); handles = []
+    encoder = {}  # current encoder features and their one host copy
     ffn_g, ffn_t = {}, defaultdict(int)
     ffn_deriv_sq, ffn_deriv_n = {}, defaultdict(int)
     ada_g, ada_t, ada_sq, ada_n = {}, defaultdict(int), {}, defaultdict(int)
@@ -134,7 +135,15 @@ def main(*, google=False):
     def prehook(pfx):
         def h(mod, a, k):
             xq = a[0].detach(); xkv = k.get("encoder_hidden_states")
-            pair[pfx].append((xq.to("cpu", torch.float16), (xq if xkv is None else xkv.detach()).to("cpu", torch.float16)))
+            if xkv is None:
+                kv = xq.to("cpu", torch.float16)
+            else:
+                # Every cross-attention block and denoising step of a request gets the
+                # same tensor.  Holding it here keeps "is" reliable until the next one.
+                if encoder.get("source") is not xkv or encoder["version"] != xkv._version:
+                    encoder.update(source=xkv, version=xkv._version, host=xkv.detach().to("cpu", torch.float16))
+                kv = encoder["host"]
+            pair[pfx].append((xq.to("cpu", torch.float16), kv))
         return h
     def gram(store, tok, name):
         def h(mod, i, o):
@@ -192,6 +201,7 @@ def main(*, google=False):
         print(f"[m] request {i+1}/{len(batches)} captured all {expected} calls/block", flush=True)
     (out / "consumption.json").write_text(json.dumps({"requests": consumption, "status": "COMPLETE"}, indent=2))
     for h in handles: h.remove()
+    encoder.clear()
     print(f"[m] captured {sum(len(v) for v in pair.values())} calls", flush=True)
 
     save = {}

@@ -1,9 +1,12 @@
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from gr00t_libero.acceleration.bootstrap import audit_bootstrap, prepare_bootstrap
+from gr00t_libero.acceleration import build_sage
 from gr00t_libero.acceleration.build_sage import PRESET, patch_source
 from gr00t_libero.acceleration.prepare import ROOT, digest
 
@@ -34,6 +37,20 @@ class BootstrapPackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Unexpected original'):
             patch_source('unverified source', recipe)
         self.assertEqual(recipe['cuda_arch'], '8.9')
+
+    def test_sage_wrong_torch_build_leaves_no_output(self):
+        import torch
+        recorded = json.loads(PRESET.read_text())['torch_version']
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ), \
+                patch.object(build_sage.shutil, 'which', return_value='/ninja'), \
+                patch.object(torch, '__version__', recorded + '-other'), \
+                patch.object(build_sage, 'prepare_source') as prepare:
+            nvcc = Path(folder) / 'cuda/bin/nvcc'
+            nvcc.parent.mkdir(parents=True)
+            nvcc.touch()
+            with self.assertRaisesRegex(RuntimeError, 'recorded PyTorch build'):
+                build_sage.build(Path(folder) / 'source', Path(folder) / 'output', Path(folder) / 'cuda')
+            prepare.assert_not_called()
 
     def test_no_machine_paths_in_export(self):
         for row in audit_bootstrap():

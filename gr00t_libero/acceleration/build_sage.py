@@ -98,15 +98,17 @@ def build(source, output, cuda_home, max_jobs=2):
         raise ValueError('CUDA toolkit with nvcc required')
     if shutil.which('ninja') is None:
         raise RuntimeError('Ninja must be installed and on PATH')
-    recipe = prepare_source(source, output)
-    output = Path(output).resolve()
+    recipe = json.loads(PRESET.read_text())
     os.environ.update(CUDA_VISIBLE_DEVICES='', CUDA_HOME=str(cuda_home),
                       TORCH_CUDA_ARCH_LIST=recipe['cuda_arch'], MAX_JOBS=str(max_jobs))
+    # Checked before the output directory exists: a leftover one would make the corrected rerun fail.
     import torch
     if torch.__version__ != recipe['torch_version']:
         raise RuntimeError('Use the recorded PyTorch build: ' + recipe['torch_version'])
     if torch.cuda.is_initialized():
         raise RuntimeError('Build in a fresh CPU-only process')
+    prepare_source(source, output)
+    output = Path(output).resolve()
     from torch.utils.cpp_extension import load
     directory = output / 'build'
     directory.mkdir()

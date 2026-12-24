@@ -1,4 +1,4 @@
-# Tested Linux x86_64 policy environment; see POLICY_INSTALL.md.
+# Tested Linux x86_64 policy environment. Install with install_policy.py.
 absl-py==2.4.0
 accelerate==1.13.0
 aiohappyeyeballs==2.6.1

@@ -1,10 +1,12 @@
-"""Download the pinned representative BF16/SACQ A16 inputs, then verify them.
+"""Download the selected GR00T–LIBERO policy inputs, then verify them.
 
 Requires huggingface_hub; Cosmos access uses your own Hugging Face authorization.
 """
 import argparse
 import copy
+import fcntl
 import json
+import os
 from pathlib import Path
 import shutil
 import tarfile
@@ -13,6 +15,24 @@ try:
     from .inference import sha, resolve
 except ImportError:  # Direct script invocation.
     from inference import sha, resolve
+
+
+def inference_settings(config):
+    """Return the fields that determine the bundle contents and execution."""
+    settings = config.copy()
+    if settings.get('schema') == 'sacq_a8_fixed_input_bundle_v1':
+        settings.pop('scope', None)  # Human-readable description of the fixed input.
+    return settings
+
+
+def download_identity(record):
+    manifest = record['manifest'].copy()
+    manifest.pop('description', None)
+    # Mirrors may move a byte-identical archive between releases.
+    if 'sha256' in manifest['archive']:
+        manifest['archive'] = {k: v for k, v in manifest['archive'].items() if k != 'url'}
+    manifest['inference'] = inference_settings(manifest['inference'])
+    return dict(record, manifest=manifest)
 
 
 def materialize(manifest, output, *, local_model=None, local_processor=None, condition='sacq'):
@@ -25,10 +45,19 @@ def materialize(manifest, output, *, local_model=None, local_processor=None, con
     if condition == 'bf16':
         cfg['condition'] = 'bf16'; cfg.pop('workshop_model', None)
     output.mkdir(parents=True, exist_ok=True)
+    directory = os.open(output, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        return _materialize_locked(manifest, output, cfg, condition, local_model, local_processor)
+    finally:
+        os.close(directory)
+
+
+def _materialize_locked(manifest, output, cfg, condition, local_model, local_processor):
     owner = output / 'DOWNLOAD_SPEC.json'
     identity = dict(manifest=manifest, condition=condition)
     if owner.exists():
-        if json.loads(owner.read_text()) != identity:
+        if download_identity(json.loads(owner.read_text())) != download_identity(identity):
             raise ValueError('Output belongs to a different download specification')
     elif any(output.iterdir()):
         raise ValueError('Use a new directory or resume this downloader\'s own output')
@@ -96,13 +125,17 @@ def materialize(manifest, output, *, local_model=None, local_processor=None, con
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    p.add_argument('--manifest', type=Path, default=Path(__file__).parent/'presets/inference_spatial_w1p5a16.json')
+    group = p.add_mutually_exclusive_group()
+    group.add_argument('--manifest', type=Path)
+    group.add_argument('--suite', choices=('spatial', 'object', 'goal', 'long'), default='spatial')
     p.add_argument('--output', required=True, type=Path)
     p.add_argument('--condition', choices=('bf16', 'sacq'), default='sacq')
     p.add_argument('--local-model', type=Path, help='Reuse an exact existing checkpoint; hashes must match')
     p.add_argument('--local-processor', type=Path, help='Reuse an exact existing Cosmos snapshot; hashes must match')
     a = p.parse_args()
-    materialize(json.loads(a.manifest.read_text()), a.output, local_model=a.local_model,
+    filename = 'inference_spatial_w1p5a16.json' if a.suite == 'spatial' else f'inference_{a.suite}_w1p5.json'
+    manifest = a.manifest or Path(__file__).parent / 'presets' / filename
+    materialize(json.loads(manifest.read_text()), a.output, local_model=a.local_model,
                 local_processor=a.local_processor, condition=a.condition)
 
 

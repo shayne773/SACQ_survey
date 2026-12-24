@@ -1,8 +1,4 @@
-"""Audit explicitly supplied development/evaluation episode identities.
-
-This checks declared provenance and task coverage, not the truth of a capture's
-labels or scientific approval. It never creates diagnostic-overlap approval.
-"""
+"""Verify episode identities, task coverage and separation of rollout samples."""
 import argparse
 import hashlib
 import json
@@ -102,6 +98,34 @@ def validate_receipt(receipt):
     actual = audit(dict(schema='sacq_sample_audit_spec_v1', **inputs))
     if actual != receipt or actual['status'] != 'PASS_DISJOINT':
         raise ValueError('Sample audit is failed, changed or inconsistent with its inputs')
+
+
+def verified_audit(protocol):
+    """Read the bound audit and verify it against the underlying episode manifests."""
+    if protocol.get('sample_audit_status') != 'PASS_DISJOINT':
+        raise ValueError('A passing development/evaluation sample audit is required')
+    receipt = read_ref(protocol.get('sample_audit_receipt'))
+    validate_receipt(receipt)
+    return receipt
+
+
+def validate_evaluation(plan, protocol):
+    """Verify that the assigned task uses exactly the audited rollout episodes."""
+    receipt = verified_audit(protocol)
+    if any(record.get('held_out', True) is not True for record in (protocol, plan)):
+        raise ValueError('Rollout is explicitly marked as outside the held-out evaluation')
+    tasks = json.loads((Path(plan['root']) / 'tasks.json').read_text())
+    task = tasks[plan['worker_task_index']]
+    if not task.get('benchmark_family'):
+        raise ValueError('Audited evaluation tasks require the benchmark_family from the sample registry')
+    task_key = (task['benchmark_family'], task['task'])
+    rollout = plan['rollout']
+    expected = {(*task_key, rollout['environment_seed'], episode)
+                for episode in range(rollout['episodes_per_task'])}
+    audited = samples(read_ref(receipt['inputs']['stages']['rollout']))
+    if {row for row in audited if row[:2] == task_key} != expected:
+        raise ValueError('Audited rollout episodes differ from worker task')
+    return {'status': 'COMPLETE', 'sample_audit_status': receipt['status']}
 
 
 def main(argv=None):

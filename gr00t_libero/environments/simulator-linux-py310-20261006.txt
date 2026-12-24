@@ -1,4 +1,4 @@
-# Fresh simulator venv dependency set; see ../ENVIRONMENT.md.
+# Dependency set for the dedicated LIBERO simulator environment.
 absl-py==2.4.0
 attrs==26.1.0
 bddl==1.0.1

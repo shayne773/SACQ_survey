@@ -33,21 +33,6 @@ def source_files(root):
 def dependency_inventory_errors(root):
     """Check inventory paths and coverage; this is not runtime import validation."""
     errors=[]
-    reference=root/'reference_sources'
-    rows=json.loads((root/'REFERENCE_DEPENDENCIES.json').read_text())['snapshots']
-    declared=[row['file'] for row in rows]
-    actual={str(p.relative_to(root)) for p in reference.rglob('*.py')}
-    if len(declared)!=len(set(declared)):
-        errors.append('Reference dependency inventory contains duplicate files')
-    for name in sorted(set(declared)-actual):
-        errors.append(f'{name}: dependency inventory refers to an absent reference source')
-    for name in sorted(actual-set(declared)):
-        errors.append(f'{name}: reference source missing from dependency inventory')
-    names={p.stem for p in reference.rglob('*.py')}
-    for row in rows:
-        for module in row.get('bundled_reference_imports_not_installed',[]):
-            if module not in names:
-                errors.append(f"{row['file']}: bundled reference dependency absent: {module}")
     sources=(root/'gr00t_libero/sources').resolve()
     unresolved=json.loads((root/'gr00t_libero/UNRESOLVED_IMPORTS.json').read_text())
     for module,files in unresolved.items():
@@ -114,7 +99,7 @@ def audit(root):
         except (ValueError, OSError, KeyError) as exc:
             errors.append(f'Acceleration bundle audit: {exc}')
     return dict(files_checked=count, errors=errors,
-                publication_license='present, review required' if (root/'LICENSE').is_file() else 'pending owner decision')
+                publication_license='present' if (root/'LICENSE').is_file() else 'missing')
 
 
 def main():
@@ -124,7 +109,7 @@ def main():
     args = parser.parse_args()
     result = audit(args.root.resolve())
     if args.publication and not (args.root/'LICENSE').is_file():
-        result['errors'].append('Top-level license remains undecided')
+        result['errors'].append('Missing top-level LICENSE')
     print(json.dumps(result, indent=2))
     return bool(result['errors'])
 

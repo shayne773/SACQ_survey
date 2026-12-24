@@ -48,7 +48,9 @@ repository's public `reset_inputs.py` / `noise_inputs.py` (inputs recorded in
 
 The [quickstart setup](../../QUICKSTART.md#setup) covers the policy environment and the GR00T sources only. This
 evaluation also needs LIBERO inside the workspace and a separate simulator environment. From the repository root,
-with full clones (`prepare` exports pinned commits, not the clones' current files):
+with full clones (`prepare` exports pinned commits, not the clones' current files). The last step downloads gated
+files: first request access to [Cosmos-Reason2-2B](https://huggingface.co/nvidia/Cosmos-Reason2-2B) with the Hugging
+Face account you will log in with.
 
 ```bash
 export SACQ_LAB=/path/to/lab; mkdir -p "$SACQ_LAB"
@@ -66,6 +68,7 @@ uv venv "$SACQ_LAB/sim" --python 3.10.19
 uv pip install --python "$SACQ_LAB/sim/bin/python" --link-mode=copy \
   -r gr00t_libero/environments/simulator-linux-py310-20261006.txt
 
+"$SACQ_LAB/policy/bin/python" -c 'from huggingface_hub import login; login()'
 "$SACQ_LAB/policy/bin/python" -m gr00t_libero.download_inference --suite spatial --output "$SACQ_LAB/bundles/sacq"
 ```
 

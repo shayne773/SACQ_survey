@@ -4,7 +4,7 @@ include SOURCE_HASHES.json REFERENCE_DEPENDENCIES.json RELEASE_READINESS.json
 recursive-include third_party *.txt
 recursive-include reference_sources *.py
 recursive-include gr00t_libero *.py *.json *.csv *.md *.toml *.txt *.cu *.cpp *.cuh *.h *.patch LICENSE
-recursive-include experiments *.json *.md
+recursive-include experiments *.json *.md *.py *.sh *.template
 recursive-include tests *.py
 recursive-include examples *.py
 recursive-include tools *.py

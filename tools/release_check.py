@@ -58,6 +58,37 @@ def dependency_inventory_errors(root):
     return errors
 
 
+def provenance_errors(root):
+    """SOURCE_HASHES.json: listed files exist and recorded hashes of the sacq/ code still match.
+
+    source_sha256 identifies the original research file. An export or symbol without its own hash can differ
+    from it (path substitutions), so only its presence is checked; entire_module is a file copied unchanged.
+    """
+    errors=[]
+    files=set()
+    symbols={}
+    for path in sorted((root/'sacq').glob('*.py')):
+        files.add(hashlib.sha256(path.read_bytes()).hexdigest())
+        text=path.read_text(encoding='utf-8')
+        lines=text.splitlines(keepends=True)
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node,(ast.FunctionDef,ast.ClassDef)):
+                start=min(n.lineno for n in [node,*node.decorator_list])
+                source=''.join(lines[start-1:node.end_lineno])
+                symbols.setdefault(node.name,set()).add(hashlib.sha256(source.encode()).hexdigest())
+    for row in json.loads((root/'SOURCE_HASHES.json').read_text()):
+        if 'export' in row and not (root/row['export']).is_file():
+            errors.append(f"{row['export']}: provenance entry refers to an absent file")
+        if row.get('symbol')=='entire_module':
+            if row['source_sha256'] not in files:
+                errors.append('entire_module: no sacq file has the recorded hash')
+        elif 'symbol' in row and row['symbol'] not in symbols:
+            errors.append(f"{row['symbol']}: provenance entry refers to an absent sacq symbol")
+        elif 'symbol_sha256' in row and row['symbol_sha256'] not in symbols[row['symbol']]:
+            errors.append(f"{row['symbol']}: sacq source differs from its recorded hash")
+    return errors
+
+
 def audit(root):
     errors = []
     count = 0
@@ -93,6 +124,7 @@ def audit(root):
         elif not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != row['export_sha256']:
             errors.append(f"{row['file']}: exported source hash mismatch")
     errors.extend(dependency_inventory_errors(root))
+    errors.extend(provenance_errors(root))
     acceleration = root/'gr00t_libero/acceleration'
     if acceleration.is_dir():
         try:

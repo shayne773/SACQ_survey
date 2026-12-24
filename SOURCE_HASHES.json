@@ -130,9 +130,5 @@
   {
     "export": "reference_sources/adapters/gr00t_index_worker.py",
     "source_sha256": "223a0c0409661479a9f4da18e5c61ef6c8f9bbc41c3412288b2b2aae1a965ef9"
-  },
-  {
-    "export": "reference_sources/adapters/oft_index_worker_r2.py",
-    "source_sha256": "e0653984736e3ec3b14dc34f7caba743f1d2fc32da942669c382c1a301cc8a28"
   }
 ]

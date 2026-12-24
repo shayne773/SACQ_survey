@@ -295,5 +295,6 @@ replace it with a different protocol.
 For source inspection and isolated staging, follow the
 [acceleration integration guide](acceleration/README.md). This step does not
 change the A16 pipeline above or authorize a new experiment. The A8 hook requires
-the separately supplied compatible INT8 bootstrap and its model/input contracts.
+the INT8 bootstrap bundled in `acceleration/bootstrap_sources/` and its model/input
+contracts. The [A8 inference guide](acceleration/INFERENCE.md) covers the full procedure.
 Do not enable inference-only kernels in fitting or calibration.

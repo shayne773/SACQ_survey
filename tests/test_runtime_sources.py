@@ -89,10 +89,6 @@ class RuntimeSourceTests(unittest.TestCase):
                     self.assertNotIn(ast.unparse(node.func),('exec','eval','inspect.getsource'))
 
 
-if __name__=='__main__':
-    unittest.main()
-
-
 class FitterCheckpointTests(unittest.TestCase):
     def test_explicit_checkpoint_survives_argument_parsing(self):
         import argparse
@@ -115,3 +111,7 @@ class FitterCheckpointTests(unittest.TestCase):
         calls=[n for n in ast.walk(stage) if isinstance(n,ast.Call) and ast.unparse(n.func)=='m.main' and any(k.arg=='strict_metrics' for k in n.keywords)]
         self.assertEqual(len(calls),1)
         self.assertEqual({k.arg:ast.unparse(k.value) for k in calls[0].keywords},dict(strict_metrics='True',checkpoint='model'))
+
+
+if __name__=='__main__':
+    unittest.main()

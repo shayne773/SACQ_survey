@@ -76,7 +76,8 @@ tools/launch.sh pipeline tools/pipeline.sh                       # everything el
 `prep_snapshots` → `gptq_prep` → `stats` → `fit` (K=64, then the bank) → `assemble` (uniform) → `rtn` →
 `val_eval` → `alloc` → `assemble` (allocated) → `index` (stage 3) → `calibrate` (stage 4) → `rollout`
 evaluations via `tools/eval.sh` (final SACQ 500 episodes, original 500, RTN 3-bit 500, others 100) → `bits`.
-`scripts/analyze.py` computes success rates, Wilson intervals and McNemar tests from `runs/eval/`.
+`$PY scripts/analyze.py original a1234 rtn3` computes success rates and Wilson intervals from `runs/eval/` for the named
+conditions, and McNemar tests of each against `original` (include it; without arguments only `original` is read).
 `tools/check_outputs.py --since <UTC>` checks that outputs written after a hard VM restart load cleanly.
 
 | Script | Role |

@@ -37,6 +37,15 @@ def sha(p):
     return h.hexdigest()
 
 
+def laptop_a8_repo(script=__file__):
+    """The checkout that provides gr00t_libero/laptop_a8; a copy of this script in $SACQ_LAB is outside it."""
+    for folder in Path(script).resolve().parents:
+        if (folder / 'gr00t_libero/laptop_a8/rollout.py').is_file():
+            return folder
+    raise SystemExit('--condition int8 imports gr00t_libero/laptop_a8 from the SACQ_survey checkout: run '
+                     'experiments/gr00t_spatial_laptop_eval/eval/scripts/run_eval.py inside the checkout, not a copy')
+
+
 def build_plan(condition, task_index, root, processor):
     tasks = json.loads((E / 'tasks.json').read_text())
     root.mkdir(parents=True, exist_ok=True)
@@ -125,10 +134,13 @@ def main():
     p.add_argument('--task-index', type=int, required=True)
     p.add_argument('--root', type=Path, required=True)
     p.add_argument('--processor', type=Path, default=BUNDLE / 'processor')
-    p.add_argument('--episodes', type=int, default=50, help='Run only the first N episodes (pilot); 50 = full task')
-    p.add_argument('--only-episode', type=int, help='Run just this one episode (live viewing)')
+    p.add_argument('--episodes', type=int, default=50,
+                   help='Run only the first N episodes (pilot); 50 = full task. Give a pilot its own --root: '
+                        'the episodes it leaves out are marked PILOT_SKIPPED there and never run')
+    p.add_argument('--only-episode', type=int, help='Run just this one episode (live viewing); same --root rule as --episodes')
     p.add_argument('--sim-smoke', type=int, default=0, help='Zero-action simulator test with this many calls')
     a = p.parse_args()
+    repo = laptop_a8_repo() if a.condition == 'int8' else None  # fail before anything is written or loaded
     root = a.root.resolve()
     plan_path, plan = build_plan(a.condition, a.task_index, root, a.processor)
     environment()
@@ -140,8 +152,8 @@ def main():
     from rollout_acceleration_default_20260920 import AsyncProfile, DefaultAcceleration
     import rollout_runtime as worker
     if a.episodes < 50 or a.only_episode is not None:
-        # Pilot: mark later episodes as already complete placeholders in a scratch dir is not allowed;
-        # instead pre-create result files outside the counted set and delete them afterwards.
+        # Pilot: the runtime skips every episode that has a result file, so the others get a PILOT_SKIPPED
+        # placeholder. Nothing removes them: never point a pilot at the root of a full run.
         task = json.loads((root / 'tasks.json').read_text())[a.task_index]
         rd = root / 'episodes/final_seed17' / SUITE / task['task']
         rd.mkdir(parents=True, exist_ok=True)
@@ -152,7 +164,7 @@ def main():
                 f.write_text(json.dumps(dict(status='PILOT_SKIPPED', episode_id=e)))
     profile = AsyncProfile(root / 'performance', f'task{a.task_index}')
     if a.condition == 'int8':
-        sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+        sys.path.insert(0, str(repo))
         from gr00t_libero.laptop_a8.rollout import LaptopA8Acceleration
         cfg = plan['laptop_a8']
         accel = LaptopA8Acceleration(profile, [r['layer'] for r in plan['workshop_model']['gptq']], mode=cfg['mode'],

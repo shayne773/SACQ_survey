@@ -69,9 +69,6 @@ class ResultTests(unittest.TestCase):
             aggregate(self.manifest)
 
 
-if __name__=='__main__':
-    unittest.main()
-
 class PlanExpansionTests(unittest.TestCase):
     def setUp(self):
         import hashlib
@@ -119,3 +116,7 @@ class PlanExpansionTests(unittest.TestCase):
         self.plan['rollout']=dict(self.profile,environment_seed=0)
         self.spec['plans'][0]['plan']=self.write('plan.json',self.plan)
         with self.assertRaisesRegex(ValueError,'pinned rollout'):self.module.from_plans(self.spec)
+
+
+if __name__=='__main__':
+    unittest.main()

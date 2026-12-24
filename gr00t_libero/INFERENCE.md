@@ -166,9 +166,9 @@ harness, success rate, throughput or the final A8 speedup.
 
 The published example completes the standalone BF16/SACQ A16 path for one
 representative Spatial model. Additional suites and bit settings need their own
-explicit artifacts and validation. A8 bootstrap/runtime integration and latency
-measurement remain separate work. The earlier success-rate and speed tables are
-not updated by this software validation.
+explicit artifacts and validation. The A8 model has its own runner and latency record: see
+the [A8 inference guide](acceleration/INFERENCE.md). The earlier success-rate and
+speed tables are not updated by this software validation.
 
 ## Laptop INT8 path (RTX 50-series laptop, SM120)
 

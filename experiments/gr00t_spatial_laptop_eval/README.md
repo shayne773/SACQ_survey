@@ -42,27 +42,42 @@ All scripts work in one lab directory named by the environment variable `SACQ_LA
 The seed-17 reset journal (`eval/reset/`) and saved policy noise (`eval/noise/`) are regenerated with the
 repository's public `reset_inputs.py` / `noise_inputs.py` (inputs recorded in
 [`eval/reset_contract.json`](eval/reset_contract.json) and [`eval/noise_spec.json`](eval/noise_spec.json));
-`$SACQ_LAB` in those records stands for the lab directory.
+`$SACQ_LAB` in those records stands for the lab directory. The rollout runtime stops if either is missing.
 
 ## How to run
 
+Run from this folder:
+
 ```bash
 export SACQ_LAB=/path/to/lab
+export SACQ_REPO=$(git rev-parse --show-toplevel)
+export LIBERO_CONFIG_PATH="$SACQ_LAB/libero_config"   # otherwise LIBERO asks for paths and writes ~/.libero
+export GALLIUM_DRIVER=llvmpipe   # reset pixels are compared exactly, so the journal needs the rollout's renderer
 mkdir -p "$SACQ_LAB/eval" "$SACQ_LAB/libero_config"
 cp -r eval/. "$SACQ_LAB/eval/"
 sed "s#@SACQ_LAB@#$SACQ_LAB#g" libero_config/config.yaml.template > "$SACQ_LAB/libero_config/config.yaml"
 cd "$SACQ_LAB/eval"
 ../sim/bin/python scripts/make_tasks.py          # task registry + reset contract (tasks.json, reset_contract.json)
+for t in $(seq 0 9); do                          # seed-17 reset journal -> reset/
+  ../sim/bin/python "$SACQ_REPO/gr00t_libero/reset_inputs.py" --contract "$PWD/reset_contract.json" --task-index $t
+done
+sed -i "s#\$SACQ_LAB#$SACQ_LAB#" noise_spec.json  # the generator accepts only an absolute output path
+../policy/bin/python "$SACQ_REPO/gr00t_libero/noise_inputs.py" --spec noise_spec.json   # policy noise -> noise/ (GPU)
 mkdir -p full/logs full/bf16 full/sacq
 scripts/run_all.sh > full/run_all.log 2>&1      # 20 batches (10 tasks × bf16/sacq), resumable
 # optional second worker on the same GPU, gated on worker 1's load window:
 # scripts/run_w2b.sh > full/run_w2.log 2>&1
+../sim/bin/python scripts/pose_replay.py        # CPU replay of the reset sequence -> pose_replay.json
 ../sim/bin/python scripts/verify_batches.py     # per-episode coverage / reset-hash / pairing checks
 ../policy/bin/python scripts/analyze.py         # success rates, Wilson CIs, McNemar, timing, VRAM
 ```
 
-`verify_batches.py` also needs `pose_replay.json` from `scripts/pose_replay.py` (CPU replay of the reset sequence).
 The full run took 4 h 20 min with two workers for most batches.
+
+- Pilots: give `run_eval.py --episodes N` or `--only-episode E` its own `--root`. The episodes a pilot leaves out are
+  marked `PILOT_SKIPPED` there, and a later run in the same root skips them.
+- INT8: `--condition int8` imports `gr00t_libero/laptop_a8`, so run the checkout's `run_eval.py`, not the copy in the
+  lab ([command](../../gr00t_libero/laptop_a8/README.md)).
 
 | Script | Role |
 |---|---|

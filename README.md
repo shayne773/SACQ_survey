@@ -87,7 +87,8 @@ separately from Git: [download the four suite archives](https://github.com/haesu
 
 ## Validation and supported scope
 
-The current CPU suite passes 217 tests. The existing real-model validation records a diagnostic
+The CPU suite runs on every push with Python 3.11 and 3.12
+(`python -m unittest discover -s tests -v`). The existing real-model validation records a diagnostic
 connecting fitting, allocation, index correction, calibration and a 50-episode
 rollout. The diagnostic reused an existing candidate bank, fitted one candidate
 and performed one calibration update. It is not a complete rerun of all paper

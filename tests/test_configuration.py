@@ -106,9 +106,6 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(digest, '2116ed8e00ecf2a4b106fa10fca4414e230b979a324df6b676ab91345086b966')
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 class IndexConfigurationTests(unittest.TestCase):
     def settings(self):
         return json.loads((ROOT/'profiles/legacy_index.json').read_text())['index_settings']
@@ -139,3 +136,7 @@ class IndexConfigurationTests(unittest.TestCase):
         self.assertEqual(next(ast.unparse(k.value) for k in action.keywords if k.arg=='seed'),"settings['noise_seed_base'] + row['position']")
         moment=next(n for n in calls if ast.unparse(n.func)=='stats.FullMoment')
         self.assertEqual(ast.unparse(moment.args[2]),"settings['moment_chunk_rows']")
+
+
+if __name__ == '__main__':
+    unittest.main()

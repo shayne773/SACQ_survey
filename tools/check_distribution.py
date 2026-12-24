@@ -16,7 +16,7 @@ def main():
     parser.add_argument('archive',type=Path)
     args=parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='sacq-source-check-') as temporary:
-        root=Path(temporary)
+        root=Path(temporary).resolve()
         with tarfile.open(args.archive) as archive:
             for member in archive.getmembers():
                 target=(root/member.name).resolve()
@@ -30,9 +30,9 @@ def main():
         subprocess.run([sys.executable,str(source/'tools/release_check.py'),
                         '--root',str(source)],check=True,cwd=source)
         staged=root/'staged'
-        result=subprocess.run([sys.executable,str(source/'gr00t_libero/pipeline.py'),
-                               'prepare','--workspace',str(staged)],check=True,cwd=source,
-                              capture_output=True,text=True)
+        subprocess.run([sys.executable,str(source/'gr00t_libero/pipeline.py'),
+                        'prepare','--workspace',str(staged)],check=True,cwd=source,
+                       capture_output=True,text=True)
         receipt=json.loads((staged/'SOURCE_RECEIPT.json').read_text())
         print(json.dumps(dict(archive=args.archive.name,status='PASS',
                               staged_sources=len(receipt['sources']))))

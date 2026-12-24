@@ -164,7 +164,7 @@ preparation, the VLM and the action head.
 - **SACQ is not faster than BF16 here.** The runtime's speed path for SACQ is an exactness-checked cache of
   expanded weights (3.8 GB). With it, SACQ runs at BF16 speed. Without it, SACQ took 0.40 s per call
   under two workers, versus 0.12–0.17 s with the cache under the same two-worker conditions: about
-  2.5–3× slower.
+  2.3–3.3× slower.
 - The cache is skipped automatically when free VRAM is below what it needs plus 3 GB. That happened in 5
   SACQ batches (tasks 3, 6, 7, 8, 9) while two workers shared the GPU.
 - The cache never changes actions: it is verified against the uncached action and disabled on any mismatch.

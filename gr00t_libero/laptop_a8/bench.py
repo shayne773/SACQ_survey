@@ -230,6 +230,8 @@ def cmd_kernels(a):
 # ----------------------------------------------------------------------------- model-level commands
 def _paths(a):
     lab = os.environ.get('SACQ_LAB')
+    if not lab and not (a.bundle and a.workspace):
+        raise SystemExit('Set SACQ_LAB, or give both --bundle and --workspace')
     bundle = Path(a.bundle or f'{lab}/bundles/sacq')
     workspace = Path(a.workspace or f'{lab}/ws')
     return bundle, workspace
@@ -645,7 +647,7 @@ def main():
     t = sub.add_parser('tune')
     t.add_argument('--fresh', action='store_true')
     k = sub.add_parser('kernels')
-    k.add_argument('--output', required=True)
+    k.add_argument('--output', required=True, help='result file (JSON)')
     for name in ('latency', 'memory', 'profile', 'layers', 'compare'):
         c = sub.add_parser(name)
         c.add_argument('--output', required=True, help='results directory')

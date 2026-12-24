@@ -423,7 +423,8 @@ an experiment's scientific evidence status.
 
 The current worker snapshots contain fixed research settings; structural validation
 is not a general-purpose preset system. Do not assume changing a JSON field changes
-a hardcoded worker setting. Resolve this when introducing the public presets.
+a hardcoded worker setting. The [SACQ2 preset](presets/gr00t_libero_sacq2_seed17.json)
+records the archived configuration; it does not make those settings adjustable.
 
 ## Still required before advertising turnkey reproduction
 
@@ -691,5 +692,6 @@ non-POSIX systems only the immediate subprocess is terminated.
 
 The [final A8 kernel overlay](acceleration/README.md) and
 [recorded experiment map](../experiments/gr00t_libero/README.md) are separate from
-the existing A16 pipeline. The overlay stages source and frozen choices for a
-compatible INT8 bootstrap; it is not enabled for calibration or rollout by default.
+the existing A16 pipeline. The overlay stages source and frozen choices for the
+bundled INT8 bootstrap; it is not enabled for calibration or rollout by default.
+The [A8 inference guide](acceleration/INFERENCE.md) runs the full model.

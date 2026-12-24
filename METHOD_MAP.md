@@ -37,7 +37,7 @@ reference in `train_spinquant_r1r2_vla_objective.py`.
 | Run one dependency-checked stage | `gr00t_libero/pipeline.py run` |
 | Aggregate an explicit episode set | `gr00t_libero/results.py` |
 | Exercise the numerical core without a model | `python -m examples.cpu_pipeline` |
-| Check source packaging and known private-artifact patterns | `tools/release_check.py` |
+| Check source packaging, recorded source hashes and known private-artifact patterns | `tools/release_check.py` |
 
 The active model adapters now use explicit calibration callbacks, a strict-metric
 fitter argument and static rollout/simulator functions. Original reference
@@ -50,4 +50,6 @@ The [experiment map](experiments/gr00t_libero/README.md) links recorded latency
 and success results to immutable settings and source identities.
 The [opt-in A8 overlay](gr00t_libero/acceleration/README.md) contains the selected
 INT8/CUDA/Triton implementation and frozen launch choices. Its source staging and
-installer are CPU-tested; the relocated runtime has not been GPU-revalidated.
+installer are CPU-tested, and the relocated runtime passed the fixed-input
+full-model check on an RTX 4090 ([validation](VALIDATION.md)). It has no new
+success-rate evaluation.

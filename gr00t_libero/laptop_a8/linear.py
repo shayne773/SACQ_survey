@@ -18,10 +18,6 @@ from . import kernels
 _LAST = {'x': None, 'key': None, 'act': None}
 
 
-def reset_activation_cache():
-    _LAST.update(x=None, key=None, act=None)
-
-
 class PackedLinear(torch.nn.Module):
     def __init__(self, payload, mode='a8', name=''):
         super().__init__()

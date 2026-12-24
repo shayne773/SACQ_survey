@@ -37,7 +37,7 @@ reference in `train_spinquant_r1r2_vla_objective.py`.
 | Run one dependency-checked stage | `gr00t_libero/pipeline.py run` |
 | Aggregate an explicit episode set | `gr00t_libero/results.py` |
 | Exercise the numerical core without a model | `python -m examples.cpu_pipeline` |
-| Check source packaging and known private-artifact patterns | `tools/release_check.py` |
+| Check source packaging, recorded source hashes and known private-artifact patterns | `tools/release_check.py` |
 
 The active model adapters now use explicit calibration callbacks, a strict-metric
 fitter argument and static rollout/simulator functions. Original reference

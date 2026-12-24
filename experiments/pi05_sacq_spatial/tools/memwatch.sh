@@ -1,7 +1,7 @@
 #!/bin/bash
 # memwatch.sh LOG [interval] [kill_threshold_used_gb]
-# Logs used/available RAM and per-process RSS of the lab's python processes; terminates simulator/pipeline python
-# processes if used RAM exceeds the threshold (guard against the WSL OOM killer).
+# Logs used/available RAM and per-process RSS of the lab's python processes; terminates this experiment's python steps
+# (LAB_PAT in guard_lib.sh) if used RAM exceeds the threshold (guard against the WSL OOM killer).
 source "$(dirname "$0")/guard_lib.sh"
 LOG=$1; INT=${2:-5}; LIMIT=${3:-22}
 PAT="openpi/.venv/bin/python"

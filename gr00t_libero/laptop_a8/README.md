@@ -1,8 +1,9 @@
 # Laptop W1.5A8 path (RTX 5080 Laptop GPU, SM120)
 
 An opt-in INT8-activation path for the released GR00T N1.7 LIBERO Spatial SACQ model on a 16 GB
-Blackwell laptop GPU (WSL2). It is separate from the RTX 4090 package in `../acceleration/`, does
-not change the BF16/A16 loaders or any default, and needs no retraining or recalibration.
+Blackwell laptop GPU (WSL2). It is separate from the authors' two RTX 4090 paths (`--activations a8`
+in the [quickstart](../../QUICKSTART.md#run-a-libero-policy), and `../acceleration/`), does not change
+the BF16/A16 loaders or any default, and needs no retraining or recalibration.
 
 **Quantization scheme** (the authors' A8 scheme, no recalibration): INT8 symmetric dynamic
 per-token activations (`s_x = amax/127`), per-output-row INT8 weights rounded from the exact BF16

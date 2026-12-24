@@ -5,7 +5,7 @@ allocator floor is 1.25). K = 64 alone is the uniform 1.5-bit stage-1 model. Ada
 sacq.vector_quantization.quantize_vector_codebook (this repository, unchanged) with the role metrics of stats.py.
 Settings follow gr00t_libero/presets/gr00t_libero_sacq2_seed17.json:
   language model (preset "vlm"): sample 50,000 vectors, 8 k-means iterations, seed 20260713 + the per-role offsets of
-      reference_sources/metric_v2/vlm_fitter.py (q/k: layer*17 + {0,1009}; gate/up/down: layer*53 + {0,1009,2017};
+      51b6d13:reference_sources/metric_v2/vlm_fitter.py (q/k: layer*17 + {0,1009}; gate/up/down: layer*53 + {0,1009,2017};
       v/o: layer*67 + {3011,4021}); the same seeds at every K, as the author's bank (preset_stages.py: --seed 20260713
       for every vlm_k{k}).
   action expert incl. adaRMS dense (preset "dit"): sample 200,000 vectors, 12 iterations, seed

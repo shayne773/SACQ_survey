@@ -1,14 +1,9 @@
-"""Proposed first scope expansion: 32 existing FF-up + 32 native FP8 FF-down.
-
-No GPU work is authorized by this module alone. Caller must supply an explicitly
-approved immutable scope contract. Native FP8 path is a measured starting point,
-not a claim about the fastest achievable expanded-scope implementation.
-"""
+"""Install FP8 feed-forward down projections."""
 import hashlib,json,types
 from pathlib import Path
 import torch
 from a8_rtn_r2 import Quantizer
-from fused_ffup_cutlass_probe_r1b import bitsha
+from fixed_input_runtime import bitsha
 
 
 def exact(a,b):
@@ -37,7 +32,7 @@ def install(policy,c):
  for row in frozen['groups']:
   key=tuple(row['key']);tile=tuple(row['selected']['tile'])
   assert key in fp8.DECODE_TILES and fp8.DECODE_TILES[key]==tile
- state=dict(validation_enabled=True,checks={n:0 for n in names},counts={n:0 for n in names},samples_cpu={n:[] for n in names},originals={},metadata={})
+ state=dict(validation_enabled=True,checks={n:0 for n in names},counts={n:0 for n in names},originals={},metadata={})
  q=Quantizer('fp8_e4m3fn')
  for n in names:
   m=policy.model.get_submodule(n)
@@ -77,22 +72,19 @@ def install(policy,c):
    finally:fp8.ACTIVATION_OBSERVER=None
    assert seen[0]==1 and exact(y,reference),(_n,'nativeFP8FFdownoutput')
    state['checks'][_n]+=1
-   if len(state['samples_cpu'][_n])<c['a8_layer_probe']['denoising_steps']:
-    state['samples_cpu'][_n].append(x.detach().cpu().clone())
    return y
   m.forward=types.MethodType(forward,m)
  assert len(scales)==64
  policy.model._omni_a8_scope_extra_state=state
- return dict(status='PROPOSED_FFDOWN_NATIVE_FP8_INSTALLED_PENDING_ACTUAL_TRAJECTORY_GATES',stage=1,additional_layers=names,additional_count=32,total_FP8_projection_count=64,metadata=state['metadata'],weight_payload_unchanged=True,persistent_expanded_weights=False,extra_scale_logical_bytes=128,native_reference='OriginalBF16->nativeTorchE4M3fnquant; frozenexactTritonweightdecode+absmax; native_scaled_mm FP32accum/BF16biasoutput. NoGELUonFFdown.',performance_claim='Measuredstartingpointonly; notFP8maximum',accuracy_acceptance=False)
+ return dict(status='PROPOSED_FFDOWN_NATIVE_FP8_INSTALLED_PENDING_ACTUAL_TRAJECTORY_GATES',stage=1,additional_layers=names,additional_count=32,total_FP8_projection_count=64,metadata=state['metadata'],weight_payload_unchanged=True,persistent_expanded_weights=False,extra_scale_logical_bytes=128,native_reference='OriginalBF16->nativeTorchE4M3fnquant; frozenexactTritonweightdecode+absmax; native_scaled_mm FP32accum/BF16biasoutput. NoGELUonFFdown.')
 
 
 def finish_validation(policy,c):
  s=policy.model._omni_a8_scope_extra_state
  expected=(c['warmup']+c['num_iterations'])*c['a8_layer_probe']['denoising_steps']
  assert expected==100 and len(s['checks'])==32 and set(s['checks'].values())=={expected}
- assert all(len(x)==4 for x in s['samples_cpu'].values())
  s['validation_enabled']=False
- return dict(status='ALL3200_FFDOWN_NATIVE_FP8_OPERANDS_SCALE_OUTPUT_EXACT',checks_per_layer=dict(s['checks']),validation_disabled_before_timing=True,persistent_expanded_weights=False,samples='Firstfouroriginalown-stageFFdowninputsperlayerkeptonCPUonlyfortheapprovedlayerdiagnostic',accuracy_acceptance=False)
+ return dict(status='ALL3200_FFDOWN_NATIVE_FP8_OPERANDS_SCALE_OUTPUT_EXACT',checks_per_layer=dict(s['checks']),validation_disabled_before_timing=True,persistent_expanded_weights=False)
 
 
 def recheck_payloads(policy):

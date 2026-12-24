@@ -1,6 +1,6 @@
 """Stage 3: index reassignment (second-order compensation with fixed codebooks and scales).
 
-Follows reference_sources/adapters/gr00t_index_worker.py and the SmolVLA port's index.py: install the stage-1
+Follows 51b6d13:reference_sources/adapters/gr00t_index_worker.py and the SmolVLA port's index.py: install the stage-1
 quantized model (fixed 4-bit background + every candidate at its stage-1 state: vector codebooks, and for an
 allocated model the fixed scalar GPTQ layers), hook every vector-codebook candidate with sacq.statistics.FullMoment
 (FP32 uncentered input second moment, chunk rows 2048), run the policy on the 576 ordered training snapshots with

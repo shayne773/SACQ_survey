@@ -1,14 +1,14 @@
 include .gitignore .gitattributes LICENSE
-include README.md METHOD_MAP.md VALIDATION.md THIRD_PARTY_NOTICES.md RELEASE_NOTES.md LICENSE_REVIEW.md
-include SOURCE_HASHES.json REFERENCE_DEPENDENCIES.json RELEASE_READINESS.json
-recursive-include third_party *.txt
-recursive-include reference_sources *.py
-recursive-include gr00t_libero *.py *.json *.csv *.md *.toml *.txt *.cu *.cpp *.cuh *.h *.patch LICENSE
+include QUICKSTART.md
+recursive-include third_party *.txt *.md *.json
+recursive-include gr00t_libero *.py *.json *.csv *.toml *.txt *.cu *.cpp *.cuh *.h *.patch LICENSE
+include gr00t_libero/laptop_a8/README.md
 recursive-include experiments *.json *.md *.py *.sh *.template
 recursive-include tests *.py
-recursive-include examples *.py
-recursive-include tools *.py
-recursive-include data *.json *.md
+recursive-include examples *.py *.sh
+recursive-include gr00t_simpler *.py *.json *.csv
+recursive-include tools *.py *.sh
+recursive-include data *.json
 recursive-include .github *.yml
 prune build
 prune dist

@@ -1,6 +1,6 @@
 """Stage 4: action-level calibration of codebooks and row-group scales, indices frozen (adapted from the SmolVLA port).
 
-Follows reference_sources/calibration/train_centroid_ft_2026_08_05.py with the preset "training" block: 576
+Follows 51b6d13:reference_sources/calibration/train_centroid_ft_2026_08_05.py with the preset "training" block: 576
 training snapshots, 12 epochs, global batch 6 (96 updates/epoch, 1152 updates), AdamW (weight decay 0) with codebook
 lr 1e-4 and scale lr 1e-5, FP32 codebook gradient accumulation, gradient-norm clip 1.0, epoch order shuffled by
 random.Random(1); loss = MSE between the quantized policy's decoded (unnormalized) action chunk and the original

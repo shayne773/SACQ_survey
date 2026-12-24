@@ -10,7 +10,7 @@ from safetensors import safe_open
 
 PROJ = Path("@WORKSPACE@/libero_pro_eval")
 sys.path.insert(0, str(PROJ)); sys.path.insert(0, str(PROJ / "Isaac-GR00T-N1.7"))
-from measure_gr00t_qk_diag_codebook_2026_06_27 import quantize_vector_codebook
+from projection_codebooks import quantize_vector_codebook
 
 QA = PROJ / "quantization_analysis"
 CKPT = PROJ / "models-gr00t-n17-libero/libero_spatial"
@@ -23,9 +23,10 @@ _open = {}
 def load_w(name, device):
     global idx
     if idx is None:
-        idx = json.loads((CKPT / "model.safetensors.index.json").read_text())["weight_map"]
+        index = CKPT / "model.safetensors.index.json"
+        idx = json.loads(index.read_text())["weight_map"] if index.exists() else {}
     key = name + ".weight"
-    f = idx[key]
+    f = idx[key] if idx else "model.safetensors"
     if f not in _open:
         _open[f] = safe_open(str(CKPT / f), framework="pt", device="cpu")
     return _open[f].get_tensor(key).to(device, torch.float32)

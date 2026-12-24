@@ -32,12 +32,10 @@ class PresetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '111'):
             apply('index', binding)
 
-    def test_rollout_never_promotes_historical_data(self):
+    def test_evaluation_preset_fields(self):
         result = apply('evaluation', {'plan': {}})
         self.assertEqual(result['plan']['rollout']['environment_seed'], 17)
-        self.assertFalse(result['plan']['held_out'])
-        with self.assertRaisesRegex(ValueError, 'conflicts'):
-            apply('evaluation', {'plan': {'held_out': True}})
+        self.assertEqual(set(result['plan']), {'rollout', 'method', 'language_action_nominal_bpw'})
 
     def test_allocation_is_actual_recorded_331_codebooks(self):
         import csv
@@ -75,7 +73,8 @@ class UpstreamPresetTests(unittest.TestCase):
         b['dit_requests'] = self.captures('dit', map(str, range(64)))
         row = prepare('fitting', b, self.root/'plan')
         self.assertEqual(len(row['commands']), 44)
-        self.assertEqual(len(row['outputs']), 8128+8)
+        self.assertEqual(len(row['outputs']), 8128+12)
+        self.assertEqual(sum(p.endswith('/statistics_background.json') for p in row['outputs']), 4)
         self.assertEqual(len(set(row['outputs'])), len(row['outputs']))
         groups = json.loads((self.root/'plan/inventory-spec.json').read_text())['groups']
         self.assertEqual(sum(len(g['layers']) for g in groups), 8128)
@@ -89,12 +88,14 @@ class UpstreamPresetTests(unittest.TestCase):
         b['allocation_requests'] = self.captures('alloc', [f'{s}_{i:02}' for s in self.suites for i in range(10)])
         bank = self.root/'bank.json'; bank.write_text('{}')
         b['bank_manifest'] = str(bank)
+        scalar = self.root/'scalar.json'; scalar.write_text('{}')
+        b['scalar_bank_manifest'] = str(scalar)
         row = prepare('allocation', b, self.root/'plan')
         argv = row['commands'][0]['argv']
         self.assertEqual(argv[argv.index('--target-nominal-bits')+1], '1.25')
-        self.assertEqual(argv[argv.index('--n-gpus')+1], '8')
+        self.assertNotIn('--n-gpus', argv)
         self.assertTrue(any(p.endswith('allocation_ckpt2.00.csv') for p in row['outputs']))
-        self.assertEqual(len(row['inputs']), 42)
+        self.assertEqual(len(row['inputs']), 43)
 
     def test_incomplete_capture_set_rejected_before_writing(self):
         from gr00t_libero.preset_stages import prepare

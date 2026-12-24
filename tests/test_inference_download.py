@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import copy
 import io
 import json
@@ -26,11 +28,33 @@ class DownloadTests(unittest.TestCase):
     def test_materialize_resume_and_manifest_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);m,model=self.fixture(root);out=root/'out'
+            m['inference'].update(schema='sacq_a8_fixed_input_bundle_v1', scope='Previous caption')
             materialize(m,out,local_model=model)
+            m['description'] = 'Updated instructions'
+            m['archive']['url'] = (root/'moved-archive.tar.gz').as_uri()
+            m['inference']['scope'] = 'Updated caption'
             materialize(m,out,local_model=model)
             self.assertEqual((out/'request.msgpack').read_bytes(),b'demo')
             different=copy.deepcopy(m);different['inference']['condition']='bf16'
             with self.assertRaises(ValueError):materialize(different,out,local_model=model)
+    def test_two_downloads_can_share_one_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, model = self.fixture(root)
+            output = root / 'shared'
+            ready = Barrier(2)
+
+            def download():
+                ready.wait()
+                return materialize(manifest, output, local_model=model)
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = [pool.submit(download) for _ in range(2)]
+                for result in results:
+                    self.assertEqual(result.result(), manifest['inference'])
+            self.assertEqual(json.loads((output / 'inference.json').read_text()), manifest['inference'])
+            self.assertEqual((output / 'request.msgpack').read_bytes(), b'demo')
+
     def test_reject_unexpected_archive_member_and_wrong_model(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);m,model=self.fixture(root,'../escape')

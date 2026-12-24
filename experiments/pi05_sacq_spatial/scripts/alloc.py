@@ -1,5 +1,5 @@
 """Stage 2: mixed-bit allocation by greedy coordinate descent, following the author's final allocator
-reference_sources/allocation/coord_descent_final_multisuite_2026_08_24.py (helpers: ..._setting1_improved_2026_08_23.py,
+51b6d13:reference_sources/allocation/coord_descent_final_multisuite_2026_08_24.py (helpers: ..._setting1_improved_2026_08_23.py,
 ..._floor_scope_persistent_2026_08_23.py), single suite.
 
 Faithful parts:

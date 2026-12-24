@@ -1,8 +1,4 @@
-"""Priority1 trial. Replace only the16 existing shared-AQ self-QKV groups.
-
-Every original per-matrix payload/FP8 scale/bias is retained. The original
-shared native evaluator is the actual-trajectory oracle before timing.
-"""
+"""Fuse shared-input self-attention query, key, and value projections."""
 import hashlib
 import importlib.util
 import json
@@ -10,7 +6,7 @@ from pathlib import Path
 
 import torch
 
-from fused_ffup_cutlass_probe_r1b import bitsha
+from fixed_input_runtime import bitsha
 from omni_a8_scope_ffdown_runtime_r1 import exact
 
 
@@ -61,16 +57,16 @@ def install(policy, c):
             y = ext.grouped(aq, sa, *args, spec['config_id'], spec['supply_mode'], spec['promotion_mode'], spec['epilogue_mode'])
             result = [y[i].reshape(1, 41, 1536) for i in range(3)]
             if state['enabled']:
-                diagnostics = []
+                mismatches = []
                 for n, a, b in zip(_names, result, reference):
                     ok = exact(a, b)
                     if not ok:
                         d = a.float() - b.float()
-                        diagnostics.append(dict(layer=n, max_abs=d.abs().max().item(),
+                        mismatches.append(dict(layer=n, max_abs=d.abs().max().item(),
                                                 relative_l2=(d.norm()/b.float().norm().clamp_min(1e-12)).item()))
                     else:
                         state['output_checks'][n] += 1
-                assert not diagnostics, ('GroupedFP8nativeoutputmismatch', diagnostics)
+                assert not mismatches, ('GroupedFP8nativeoutputmismatch', mismatches)
                 state['checks'][_name] += 1
             return result
 

@@ -4,7 +4,7 @@ Run on the 64-snapshot fitting subset (5 observations each, noise 7000 + positio
 installed and every candidate still BF16 (upstream 3cf0523: "BF16 language and action weights over the 4-bit
 vision/embedding background"). Adapted from the SmolVLA port's stats.py.
 
-Reference roles: reference_sources/metric_v2/vlm_fitter.py (language model) and dit_metrics.py / dit_fitter.py (DiT,
+Reference roles: 51b6d13:reference_sources/metric_v2/vlm_fitter.py (language model) and dit_metrics.py / dit_fitter.py (DiT,
 AdaLN). Both pi0.5 stacks are Gemma blocks (MQA: 8 query heads, 1 KV head of dim 256, RoPE over (i, i+128) pairs,
 GeGLU with tanh-GELU), so both use the VLM fitter's role metrics evaluated on the attention each block performs:
   LM layer i      : bidirectional self-attention over the valid prefix (images, instruction); padded image/text

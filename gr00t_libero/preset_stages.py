@@ -21,7 +21,7 @@ def path(value):
     return p
 
 
-def prepare(stage, bindings, output_dir, *, gpus=None, suite=None):
+def prepare(stage, bindings, output_dir, *, gpus=None, suite=None, search=False, bits=2):
     if stage not in ('fitting', 'allocation'):
         raise ValueError('Expected fitting or allocation')
     preset = json.loads(PRESET.read_text())
@@ -35,9 +35,11 @@ def prepare(stage, bindings, output_dir, *, gpus=None, suite=None):
     workspace = path(bindings['workspace']); processor = path(bindings['processor'])
     root = path(bindings['output_root'])
     models = {s: str(path(v)) for s,v in bindings['models'].items()}
-    suites = [suite] if stage == 'fitting' and suite is not None else preset['suites']
-    if suite is not None and (stage != 'fitting' or suite not in preset['suites']):
-        raise ValueError('A suite override is supported only for single-checkpoint fitting')
+    suites = preset['suites'] if suite is None else [suite]
+    if suite is not None and suite not in preset['suites']:
+        raise ValueError('Unknown suite: ' + suite)
+    if float(bits) not in (1.5, 2.0):
+        raise ValueError('Expected a 1.5-bit or 2-bit search checkpoint')
     if gpus is not None and (type(gpus) is not int or gpus < 1):
         raise ValueError('GPU count must be positive')
     if set(models) != set(suites):
@@ -65,7 +67,7 @@ def prepare(stage, bindings, output_dir, *, gpus=None, suite=None):
             outputs.extend(map(str,[metrics/'metrics.pt',metrics/'consumption.json',metrics/'statistics_background.json']))
         for k in preset['candidate_k']:
             selected = {scope: [r['layer'] for r in rows if r['scope'] == scope and int(r['k']) == k]
-                        for scope in names} if suite is not None else names
+                        for scope in names} if suite is not None and not search else names
             vlm_layers, dit_layers = selected['vlm'], selected['dit']
             vlm_file = output / (f'vlm_{k}.txt' if suite else 'vlm.txt')
             dit_file = output / (f'dit_{k}.txt' if suite else 'dit.txt')
@@ -99,18 +101,19 @@ def prepare(stage, bindings, output_dir, *, gpus=None, suite=None):
         inputs.append(ref(scalar_bank))
         bank = path(bindings['bank_manifest']); requests = path(bindings['allocation_requests'])
         files = sorted(requests.glob('*.msgpack'))
-        if len(files) != 40 or any(sum(p.name.startswith(s + '_') for p in files) != 10 for s in preset['suites']):
-            raise ValueError('Allocation requires 40 requests, ten named for each suite')
+        if len(files) != 10*len(suites) or any(sum(p.name.startswith(s + '_') for p in files) != 10 for s in suites):
+            raise ValueError(f'Allocation requires {10*len(suites)} requests, ten named for each suite')
         inputs.extend(ref(p) for p in files)
         settings = preset['allocation']['origin_search']
         command('allocation',dict(base,operation='allocation',models=models,bank_manifest=ref(bank),scalar_bank_manifest=ref(scalar_bank),
-                                  allocation_requests=str(requests),allocation_work=str(root/'work')),
+                                  allocation_requests=str(requests),allocation_work=str(root/'work'),
+                                  **({} if suite is None else dict(suite=suite))),
                 ['--out',root/'allocation.csv','--target-payload-bytes',settings['target_payload_bytes'],
                  '--target-nominal-bits',settings['target_nominal_bits'],'--start-k',settings['start_k'],
                  '--min-bit',settings['min_bit'],'--refresh-every',settings['refresh_every'],
                  '--checkpoint-step',settings['checkpoint_step'],'--scope-policy',settings['scope_policy'],
                  *(['--n-gpus',gpus] if gpus is not None else []),'--requests-per-suite',10])
-        inputs.append(ref(bank));outputs=[str(root/'allocation.csv'),str(root/'allocation.csv.manifest.json'),str(root/'allocation_ckpt2.00.csv')]
+        inputs.append(ref(bank));outputs=[str(root/'allocation.csv'),str(root/'allocation.csv.manifest.json'),str(root/f'allocation_ckpt{float(bits):.2f}.csv')]
     else:
         raise ValueError('Expected fitting or allocation')
     output.mkdir(parents=True)

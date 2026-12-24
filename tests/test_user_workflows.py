@@ -31,13 +31,14 @@ class WorkflowTests(unittest.TestCase):
         tree = ast.parse(source.read_text())
         nodes = [n for n in tree.body if getattr(n, 'name', '') in ('MultiSuitePool', 'atomic_json')]
         ns = dict(Path=Path, tempfile=tempfile, subprocess=Mock(), sys=sys, __file__=str(source), json=json,
-                  SUITES=q.SUITES, csv=csv, math=math, LADDER=[16, 8], BIT_OF_K={16: 1., 8: .75})
+                  csv=csv, math=math, LADDER=[16, 8], BIT_OF_K={16: 1., 8: .75})
         exec(compile(ast.Module(nodes, []), str(source), 'exec'), ns)
         candidates = list('abcdefghij')
         with tempfile.TemporaryDirectory() as tmp:
-            for n in (1, 3, 4, 5, 6, 8):
-                with self.subTest(n=n):
-                    args = argparse.Namespace(n_gpus=n, workers_per_suite=math.ceil(n/4), requests_per_suite=10)
+            for suites, n in [*((q.SUITES, n) for n in (1, 3, 4, 5, 6, 8)), *((['libero_spatial'], n) for n in (1, 2, 3))]:
+                with self.subTest(n=n, suites=len(suites)):
+                    ns['SUITES'] = suites
+                    args = argparse.Namespace(n_gpus=n, workers_per_suite=math.ceil(n/len(suites)), requests_per_suite=10)
                     pool = ns['MultiSuitePool'](args, candidates, Path(tmp))
                     self.assertEqual(len(pool.procs), n)
                     jobs = []
@@ -48,7 +49,8 @@ class WorkflowTests(unittest.TestCase):
                             q.write(pool.work_dir/f'round_0_result_{suite}_shard{group}.json',
                                     dict(suite=suite, shard_group=group, base_err=1., deltas={k: .25 for k in shard}))
                     self.assertCountEqual(jobs, pool.jobs)
-                    _, deltas, _ = pool.measure(dict.fromkeys(candidates, 16), .75)
+                    _, deltas, bases = pool.measure(dict.fromkeys(candidates, 16), .75)
+                    self.assertEqual(set(bases), set(suites))
                     self.assertEqual(deltas, dict.fromkeys(candidates, .25))
                     pool.shutdown()
 
@@ -146,43 +148,126 @@ class WorkflowTests(unittest.TestCase):
             _, plan = inference.preflight(bundle, workspace)
             self.assertEqual(plan['workshop_model']['expected_gptq_count'], 2)
 
+    def workspace_fixture(self, root):
+        """Inputs for q.run() with the checkpoint, calibration and workspace checks replaced."""
+        requests = root/'records.msgpack'
+        requests.write_bytes(b'fixture')
+        records = [dict(q.ref(requests), position=i) for i in range(640)]
+        manifest = q.write(root/'manifest.json', {})
+        rows = q.csv_rows(q.PRESET.parent/'sacq2_allocation.csv')
+        shapes = {r['layer']: [int(r['params']), 1] for r in rows}
+        recipe = q.read(q.PRESET.parent/'inference_spatial_w1p5a16.json')
+        for r in recipe['inference']['workshop_model']['gptq']:
+            shapes.setdefault(r['layer'], [1, 1])
+        for name in ('processor', 'data', 'workspace', *(f'models/{s}' for s in q.SUITES)):
+            (root/name).mkdir(parents=True)
+        trainer = root/'workspace'/q.TRAINER_DIR/'train_centroid_ft_2026_08_05.py'
+        trainer.parent.mkdir(parents=True)
+        trainer.touch()
+        base = dict(suite=q.SUITES[0], allocation='reuse', bits='2', workspace=root/'workspace',
+                    processor=root/'processor', data_root=root/'data', model=None, models_root=None,
+                    search_train_indices=None, fit_train_indices='0-15', request=None, prepare_only=True,
+                    gpus=None, calibration_manifest=manifest)
+        patches = [patch.object(q, 'verify_workspace'), patch.object(q, 'load_records', return_value=records),
+                   patch.object(q, 'checkpoint_shapes', return_value=shapes),
+                   patch.object(q, 'custom_request', return_value=({}, q.pipeline.sha(requests)))]
+        _, load, *_ = [p.start() for p in patches]
+        for p in patches:
+            self.addCleanup(p.stop)
+        return base, load
+
     def test_prepare_both_modes_without_cuda(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            requests = root/'records.msgpack'
-            requests.write_bytes(b'fixture')
-            records = [dict(q.ref(requests), position=i) for i in range(640)]
-            manifest = q.write(root/'manifest.json', {})
-            rows = q.csv_rows(q.PRESET.parent/'sacq2_allocation.csv')
-            shapes = {r['layer']: [int(r['params']), 1] for r in rows}
-            recipe = q.read(q.PRESET.parent/'inference_spatial_w1p5a16.json')
-            for r in recipe['inference']['workshop_model']['gptq']:
-                shapes.setdefault(r['layer'], [1, 1])
-            for name in ('processor', 'data', 'workspace', *q.SUITES):
-                (root/name).mkdir()
-            trainer = root/'workspace'/q.TRAINER_DIR/'train_centroid_ft_2026_08_05.py'
-            trainer.parent.mkdir(parents=True)
-            trainer.touch()
-            # Keep the checkpoints outside the output tree in both modes.
-            model_root = root/'models'
-            model_root.mkdir()
-            for suite in q.SUITES:
-                (root/suite).rename(model_root/suite)
+            base, load = self.workspace_fixture(root)
             for mode, count in [('reuse', 111), ('search', 338*2*4+104)]:
-                args = argparse.Namespace(suite=q.SUITES[0], allocation=mode, output=root/mode, workspace=root/'workspace',
-                    processor=root/'processor', data_root=root/'data', model=model_root/q.SUITES[0],
-                    models_root=model_root if mode=='search' else None, search_train_indices='16-25' if mode=='search' else None,
-                    fit_train_indices='0-15', request=None, prepare_only=True, gpus=None, calibration_manifest=manifest)
-                with patch.object(q, 'verify_workspace'), patch.object(q, 'load_records', return_value=records), \
-                        patch.object(q, 'checkpoint_shapes', return_value=shapes), \
-                        patch.object(q, 'custom_request', return_value=({}, q.pipeline.sha(requests))), \
-                        patch.object(q, 'visible_devices', side_effect=AssertionError('GPU used')):
+                models = dict(models_root=root/'models', search_train_indices='16-25') if mode == 'search' \
+                    else dict(model=root/'models'/q.SUITES[0])
+                args = argparse.Namespace(**{**base, **models, 'allocation': mode, 'output': root/mode})
+                load.reset_mock()
+                with patch.object(q, 'visible_devices', side_effect=AssertionError('GPU used')):
                     q.run(args)
+                self.assertEqual([c.args[2] for c in load.call_args_list], q.SUITES)
                 self.assertEqual(len(list((args.output/'fitting-requests').glob('*.msgpack'))), 64)
                 self.assertEqual(len(list((args.output/'search-requests').glob('*.msgpack'))), 40 if mode=='search' else 0)
                 jobs = [q.read(p) for p in (args.output/'scalar').rglob('job.json')]
                 self.assertEqual(sum(len(j['targets']) for j in jobs), count)
                 self.assertTrue(all(len(j['records'])==576 for j in jobs))
+
+    def test_one_suite_search_uses_only_that_suite(self):
+        suite = 'libero_spatial'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base, load = self.workspace_fixture(root)
+            model = root/'models'/suite
+            args = argparse.Namespace(**{**base, 'suite': suite, 'allocation': 'search', 'bits': '1.5', 'model': model,
+                                         'fit_train_indices': '0-63', 'search_train_indices': '64-73', 'output': root/'out'})
+            q.run(args)
+            self.assertEqual([c.args[2] for c in load.call_args_list], [suite])
+            for folder, count in [('fitting-requests', 64), ('search-requests', 10)]:
+                names = [p.name for p in (args.output/folder).glob('*.msgpack')]
+                self.assertEqual(len(names), count)
+                self.assertTrue(all(n.startswith(suite + '_') for n in names))
+            jobs = [q.read(p) for p in (args.output/'scalar').rglob('job.json')]
+            self.assertEqual({(j['suite'], j['model']) for j in jobs}, {(suite, str(model))})
+            self.assertEqual(sum(len(j['targets']) for j in jobs), 338*2+104)
+            commands = q.read(args.output/'fitting-plan/stage-row.json')['commands']
+            configs = [q.read(c['argv'][1]) for c in commands]
+            self.assertEqual({c['checkpoint'] for c in configs}, {str(model)})
+            # Every layer is fitted at every codebook size, as in the four-suite search.
+            groups = q.read(args.output/'fitting-plan/inventory-spec.json')['groups']
+            fitted = {(g['k'], n) for g in groups for n in g['layers']}
+            self.assertEqual(sum(len(g['layers']) for g in groups), len(fitted))
+            self.assertEqual(len(fitted), 338*len(q.PRESET_DATA['candidate_k']))
+            self.assertEqual({k for k, _ in fitted}, set(q.PRESET_DATA['candidate_k']))
+            plan = q.read(args.output/'plan.json')
+            self.assertEqual((plan['bits'], plan['suites']), ('1.5', [suite]))
+            # 16 fitting requests are not enough when they all come from one suite.
+            args.fit_train_indices, args.output = '0-15', root/'few'
+            with self.assertRaisesRegex(ValueError, 'exactly 64'):
+                q.run(args)
+            self.assertFalse(args.output.exists())
+
+    def test_bits_select_the_search_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base, _ = self.workspace_fixture(root)
+            suite = base['suite']
+            four = dict(models_root=root/'models', fit_train_indices='0-15', search_train_indices='16-25')
+            one = dict(model=root/'models'/suite, fit_train_indices='0-63', search_train_indices='64-73')
+            cases = [(four, '2', '2.00', None), (four, '1.5', '1.50', None), (one, '2', '2.00', suite), (one, '1.5', '1.50', suite)]
+            for i, (models, bits, rate, searched) in enumerate(cases):
+                with self.subTest(bits=bits, searched=searched), patch.object(q, 'visible_devices', return_value=['0']), \
+                        patch.object(q, 'dispatch'), patch.object(q, 'execute') as execute, \
+                        patch.object(q.bank, 'build_inventory', return_value={}), \
+                        patch.object(q.prepare_scalar_bank, 'merge', side_effect=lambda rows, out: q.write(out, {})), \
+                        patch.object(q, 'refine', return_value={}) as refine, patch.object(q.inference_bundle, 'export'):
+                    out = root/str(i)
+                    q.run(argparse.Namespace(**{**base, **models, 'allocation': 'search', 'bits': bits,
+                                                'prepare_only': False, 'output': out}))
+                    self.assertEqual(refine.call_args.args[1], out/f'allocation_ckpt{rate}.csv')
+                    row = q.read(out/'allocation-plan/stage-row.json')
+                    self.assertIn(str(out/f'allocation_ckpt{rate}.csv'), row['outputs'])
+                    config = q.read(row['commands'][0]['argv'][1])
+                    self.assertEqual(config.get('suite'), searched)
+                    self.assertEqual(set(config['models']), {suite} if searched else set(q.SUITES))
+                    self.assertEqual(execute.call_count, 1)
+
+    def test_bits_default_and_unpublished_reuse(self):
+        command = ['quantize', '--workspace', 'w', '--data-root', 'd', '--output', 'o', '--suite', 'libero_spatial',
+                   '--model', 'm', '--fit-train-indices', '0-15']
+        with patch.object(sys, 'argv', command), patch.object(q, 'run') as run:
+            q.main()
+        args = run.call_args.args[0]
+        self.assertEqual((args.bits, args.allocation), ('2', 'reuse'))
+        args.bits = '1.5'
+        with patch.object(q, 'verify_workspace', side_effect=AssertionError('checked inputs first')), \
+                self.assertRaisesRegex(ValueError, 'No 1.5-bit LIBERO allocation is published'):
+            q.run(args)
+        for changes in (dict(models_root=Path('models'), model=None), dict(search_train_indices='16-25'),
+                        dict(allocation='search')):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, '--search-train-indices'):
+                q.run(argparse.Namespace(**{**vars(args), 'bits': '2', **changes}))
 
     @unittest.skipUnless(importlib.util.find_spec('torch'), 'requires PyTorch')
     def test_calibration_sums_uneven_rank_contributions(self):

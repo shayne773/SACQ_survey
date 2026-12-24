@@ -126,6 +126,15 @@ python -m gr00t_libero.quantize \
     --fit-train-indices 0-15 --search-train-indices 16-25 --output "$work/searched"
 ```
 
+To search on one suite, pass its checkpoint with `--model` instead of `--models-root`. Fitting, search and calibration then use only that suite's checkpoint and requests, so choose all 64 fitting requests from it. Add `--bits 1.5` to continue with the search's 1.5-bit checkpoint instead of the 2-bit one. No 1.5-bit LIBERO allocation is published, so `--bits 1.5` requires a search.
+
+```bash
+python -m gr00t_libero.quantize \
+    --workspace "$work/workspace" --data-root "$work/calibration" \
+    --suite libero_spatial --allocation search --bits 1.5 --model "$models/libero_spatial" \
+    --fit-train-indices 0-63 --search-train-indices 64-73 --output "$work/searched-spatial"
+```
+
 ## Try the quantization code on CPU
 
 Run the [single-layer example](examples/cpu_pipeline.py) in a separate environment to fit a codebook, reassign indices and calibrate scales.

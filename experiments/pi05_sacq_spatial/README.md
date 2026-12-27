@@ -7,6 +7,9 @@ linears (language model, action expert and its adaRMS modulation layers, ≈ 2.3
 stage 2 bit allocation, stage 3 index correction and stage 4 calibration at a 1.5-bit target. Comparisons
 are uniform 1.5-bit (K=64) and RTN 2/3-bit.
 
+The scripts were written against the authors' October release. Paths such as `51b6d13:reference_sources/...` in their
+docstrings name files that the December release removed; read one with `git show 51b6d13:reference_sources/...`.
+
 ## Status: paused partway through stage 2 (bit allocation); no success rate yet
 
 The run was stopped deliberately on 2026-11-25 and is resumable. Done so far:

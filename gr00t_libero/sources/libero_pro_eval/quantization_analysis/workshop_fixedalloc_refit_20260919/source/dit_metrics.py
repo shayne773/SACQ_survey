@@ -12,11 +12,33 @@ sys.path.insert(0, str(PROJ)); sys.path.insert(0, str(PROJ / "Isaac-GR00T-N1.7")
 from gr00t.data.embodiment_tags import EmbodimentTag
 from gr00t.eval.cosmos_quant_shim import quantize_gr00t_vlm27_dit4
 from gr00t.policy.gr00t_policy import Gr00tPolicy
-from measure_dit_single_layer_downgrade_sensitivity import patched_env, replace_embedding
-from measure_dit_scalar_vs_vector_2026_07_17 import load_batches
-from measure_embedding_vision_quant_memory_v1 import quantize_visual_linears
-from measure_gr00t_dit_fullstack_proxy_2026_07_21 import VLM_ENV
-from measure_hotspot_protection_proxy import move_to_device, run_outputs
+from quantized_modules import patched_env, replace_embedding
+from action_batches import load_batches
+from vision_quantization import quantize_visual_linears
+from policy_inputs import move_to_device, run_outputs
+
+# Statistics are collected before language/action quantization. Do not import
+# the historical proxy environment: it installs a legacy 2.1-bit VLM overlay.
+VLM_ENV = {
+    "VLM_BITS": "16", "DIT_BITS": "16",
+    "VLM_QUANT_MODE": "uniform", "DIT_QUANT_MODE": "uniform",
+    "VLM_ROTATION_MODE": "none",
+    "VLM_FORCE_BITS_SPECS_FILE": "", "VLM_CODEBOOK_OVERLAY_PATH": "",
+    "DIT_FORCE_BITS_SPECS_FILE": "", "DIT_CODEBOOK_OVERLAY_PATH": "",
+    "ACTION_HEAD_SINGLE_EMBODIMENT_ID": "2", "DIT_INCLUDE_ADALN": "0",
+}
+
+
+def verify_bf16_weights(model, before):
+    """Fail before collecting metrics if the fixed language/action weights changed."""
+    named = dict(model.named_modules())
+    for name, weight in before.items():
+        layer = named[name]
+        if (not isinstance(layer, torch.nn.Linear)
+                or layer.weight.dtype != torch.bfloat16
+                or not torch.equal(weight, layer.weight.detach().cpu())):
+            raise RuntimeError(f"Statistics require unchanged BF16 weights: {name}")
+
 
 QA = PROJ / "quantization_analysis"
 MODULE_CSV = QA / "gr00t_dit_scalar_vs_vector_2026-07-17/dit_modules.csv"
@@ -38,7 +60,7 @@ def gelu_derivative(x: torch.Tensor, approximate: str) -> torch.Tensor:
         )
     raise ValueError(f"unsupported GELU approximation: {approximate!r}")
 
-def main():
+def main(*, google=False):
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--ckpt", default=str(PROJ / "models-gr00t-n17-libero/libero_spatial"))
@@ -56,6 +78,10 @@ def main():
         ),
     )
     args = ap.parse_args()
+    inherited = sorted(k for k in os.environ
+                       if k.startswith(("VLM_", "DIT_", "GR00T_", "ACTION_HEAD_")))
+    if inherited:
+        raise ValueError(f"Remove inherited quantization controls before statistics capture: {inherited}")
     out = Path(args.out_dir); out.mkdir(parents=True, exist_ok=True)
     device = torch.device(args.device)
 
@@ -69,17 +95,36 @@ def main():
     print(f"[m] core={len(core)} attn_blocks={len(attn_prefixes)} ffn={len(ffn)} adaln={len(adaln)}", flush=True)
 
     print(f"[m] checkpoint: {args.ckpt}", flush=True)
-    policy = Gr00tPolicy(EmbodimentTag.resolve("LIBERO_PANDA"),
+    policy = Gr00tPolicy(EmbodimentTag.SIMPLER_ENV_GOOGLE if google else EmbodimentTag.LIBERO_PANDA,
                          args.ckpt, device=args.device, strict=True)
     policy.model.eval()
     for p in policy.model.parameters(): p.requires_grad_(False)
     batches = load_batches(policy, Path(args.request_dir), args.limit)
     named = dict(policy.model.named_modules())
-    with patched_env(VLM_ENV):
-        quantize_gr00t_vlm27_dit4(policy.model, group_size=64, device=args.device)
-    replace_embedding(policy.model, 4, 64, True)
-    quantize_visual_linears(policy.model, nbits=4, group_size=64, device=args.device)
-    gc.collect(); torch.cuda.empty_cache()
+    language = [n for n, layer in named.items()
+                if "language_model.layers." in n and isinstance(layer, torch.nn.Linear)]
+    if len(language) != 112:
+        raise RuntimeError(f"Expected 112 language linears, got {len(language)}")
+    if not google:
+        before = {n: named[n].weight.detach().cpu().clone() for n in language + core}
+        verify_bf16_weights(policy.model, before)
+        with patched_env(VLM_ENV):
+            replacements = quantize_gr00t_vlm27_dit4(policy.model, group_size=64, device=args.device)
+        if replacements != 0:
+            raise RuntimeError(f"Language/action quantization during statistics: {replacements}")
+        replace_embedding(policy.model, 4, 64, True)
+        quantize_visual_linears(policy.model, nbits=4, group_size=64, device=args.device)
+        verify_bf16_weights(policy.model, before)
+        (out / "statistics_background.json").write_text(json.dumps({
+            "schema": "sacq_dit_statistics_background_v1",
+            "language_weights": "BF16 checkpoint, unchanged",
+            "dit_weights": "BF16 checkpoint, unchanged",
+            "language_linears_verified": len(language), "dit_linears_verified": len(core),
+            "vision_bits": 4, "embedding_bits": 4,
+            "legacy_vlm_overlay": False, "checkpoint": str(args.ckpt),
+        }, indent=2))
+        del before
+        gc.collect(); torch.cuda.empty_cache()
 
     pair = defaultdict(list); handles = []
     ffn_g, ffn_t = {}, defaultdict(int)
@@ -138,7 +183,7 @@ def main():
     for i, (rid, bb, ai) in enumerate(batches):
         before = {p: len(pair[p]) for p in attn_prefixes}
         _ = run_outputs(policy, move_to_device(bb, device, torch.bfloat16),
-                        move_to_device(ai, device, torch.bfloat16), seed=7000 + i)
+                        move_to_device(ai, device, torch.bfloat16), seed=(170070 if google else 7000) + i)
         calls = {p: len(pair[p]) - before[p] for p in attn_prefixes}
         expected = int(policy.model.config.num_inference_timesteps)
         if any(n != expected for n in calls.values()):

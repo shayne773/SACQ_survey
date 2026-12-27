@@ -31,8 +31,8 @@ All scripts work in one lab directory named by the environment variable `SACQ_LA
 
 | Path under `$SACQ_LAB` | Contents |
 |---|---|
-| `ws/` | The prepared GR00T/LIBERO workspace from this repository's tooling ([environment guide](../../gr00t_libero/ENVIRONMENT.md), [inference guide](../../gr00t_libero/INFERENCE.md)): `gr00t_final_seed17_20260922/`, `libero_pro_eval/` (with the Isaac-GR00T-N1.7 runtime and its bundled LIBERO), `libero_transfer_quantstats_20260922/`, `simplerenv_n17_feasibility_2026_08_27/` |
-| `bundles/sacq/` | The SACQ inference bundle `inference-spatial-v1` (`model/`, `processor/`, `DOWNLOAD_SPEC.json`) from the [inference release](https://github.com/haesunglee116/SACQ/releases/tag/inference-spatial-v1) |
+| `ws/` | The prepared GR00T/LIBERO workspace ([setup below](#set-up-the-lab)): `gr00t_final_seed17_20260922/`, `libero_pro_eval/` (with the Isaac-GR00T-N1.7 runtime and its bundled LIBERO), `libero_transfer_quantstats_20260922/`, `simplerenv_n17_feasibility_2026_08_27/` |
+| `bundles/sacq/` | The Spatial W1.5 bundle (`model/`, `processor/`, `DOWNLOAD_SPEC.json`). The authors first published it as `inference-spatial-v1`; the same archive (same SHA-256) is now in the [weights-w1p5-v1 release](https://github.com/haesunglee116/SACQ/releases/tag/weights-w1p5-v1), and a bundle downloaded earlier still works |
 | `policy/` | Policy virtualenv (pinned `policy-linux-py310-20261006`: torch 2.7.1+cu128, flash-attn 2.7.4.post1, fast-hadamard-transform built for sm_120) |
 | `sim/` | Simulator virtualenv (pinned `simulator-linux-py310-20261006`: mujoco 3.8.0, robosuite 1.4.0) |
 | `toolchain/` | CUDA 12.8 toolchain used for source builds (only needed by `env.sh`) |
@@ -43,6 +43,41 @@ The seed-17 reset journal (`eval/reset/`) and saved policy noise (`eval/noise/`)
 repository's public `reset_inputs.py` / `noise_inputs.py` (inputs recorded in
 [`eval/reset_contract.json`](eval/reset_contract.json) and [`eval/noise_spec.json`](eval/noise_spec.json));
 `$SACQ_LAB` in those records stands for the lab directory. The rollout runtime stops if either is missing.
+
+## Set up the lab
+
+The [quickstart setup](../../QUICKSTART.md#setup) covers the policy environment and the GR00T sources only. This
+evaluation also needs LIBERO inside the workspace and a separate simulator environment. From the repository root,
+with full clones (`prepare` exports pinned commits, not the clones' current files). The last step downloads gated
+files: first request access to [Cosmos-Reason2-2B](https://huggingface.co/nvidia/Cosmos-Reason2-2B) with the Hugging
+Face account you will log in with.
+
+```bash
+export SACQ_LAB=/path/to/lab; mkdir -p "$SACQ_LAB"
+git clone https://github.com/NVIDIA/Isaac-GR00T.git "$SACQ_LAB/Isaac-GR00T"
+git clone https://github.com/Lifelong-Robot-Learning/LIBERO.git "$SACQ_LAB/LIBERO"
+python3 gr00t_libero/pipeline.py prepare --workspace "$SACQ_LAB/ws" \
+  --gr00t-checkout "$SACQ_LAB/Isaac-GR00T" --libero-checkout "$SACQ_LAB/LIBERO"
+
+source experiments/gr00t_spatial_laptop_eval/env.sh   # needs toolchain/; builds fast-hadamard-transform for sm_120
+uv build --wheel --out-dir "$SACQ_LAB/wheel"
+python3 gr00t_libero/environments/install_policy.py --env "$SACQ_LAB/policy" \
+  --artifacts "$SACQ_LAB/build-artifacts" --sacq-wheel "$SACQ_LAB"/wheel/*.whl
+
+uv venv "$SACQ_LAB/sim" --python 3.10.19
+uv pip install --python "$SACQ_LAB/sim/bin/python" --link-mode=copy \
+  -r gr00t_libero/environments/simulator-linux-py310-20261006.txt
+
+"$SACQ_LAB/policy/bin/python" -c 'from huggingface_hub import login; login()'
+"$SACQ_LAB/policy/bin/python" -m gr00t_libero.download_inference --suite spatial --output "$SACQ_LAB/bundles/sacq"
+```
+
+- The workspace contains absolute paths: prepare it at its final location, do not move or copy it, and use a new
+  directory after updating this repository. The recorded run used a workspace prepared from the October release.
+- Keep the two environments separate. The simulator needs torch 2.5.1 and gymnasium 0.29.1, which conflict with the
+  policy's versions.
+- robosuite 1.4.0 logs to `/tmp/robosuite.log` and fails to import if another user owns that file.
+  `gr00t_libero/environments/configure_simulator.py` moves the log to a per-user path.
 
 ## How to run
 

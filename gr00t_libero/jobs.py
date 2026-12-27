@@ -134,6 +134,26 @@ class Builder:
             expected = selected[row['layer']]
             if row['scope'] != expected['scope'] or int(row['k']) != int(expected['k']):
                 raise ValueError('Bank candidate differs from allocation')
+        # New GPTQ-search snapshots carry a mandatory byte-identity binding.
+        # Historical CSVs without a binding retain their documented legacy path.
+        binding_path = Path(job['allocation'] + '.scalar_bank.json')
+        if any(r.get('scalar_method') == 'GPTQ' for r in rows) and not binding_path.is_file():
+            raise ValueError('GPTQ allocation requires its scalar bank binding sidecar')
+        if binding_path.exists():
+            try:
+                from .scalar_bank import ScalarBank
+            except ImportError:
+                from scalar_bank import ScalarBank
+            binding = self.json(dict(path=str(binding_path), sha256=pipeline.sha(binding_path)))
+            if (binding.get('schema') != 'sacq_allocation_scalar_binding_v1' or
+                    binding.get('method') != 'GPTQ' or
+                    binding['allocation_sha256'] != pipeline.sha(job['allocation'])):
+                raise ValueError('Allocation scalar binding mismatch')
+            self.read(binding['bank'])
+            scalar_bank = ScalarBank(binding['bank'])
+            suite = job.get('suite') or spec.get('bank_selection', {}).get('suite')
+            scalar_bank.check_selected(suite, rows, job['gptq'])
+            job['allocation_scalar_binding'] = binding
         background = {r['layer']: r for r in job['gptq']}
         if set(background).intersection(selected):
             raise ValueError('Codebook and frozen background layers overlap')
@@ -174,7 +194,7 @@ class Builder:
             for shard in spec['index_shards']:
                 source = self.json(shard['job'])
                 complete = self.json(shard['completion'])
-                if complete.get('status') != 'COMPLETE_DIAGNOSTIC' or complete.get('job_sha256') != shard['job']['sha256']:
+                if complete.get('status') != 'COMPLETE' or complete.get('job_sha256') != shard['job']['sha256']:
                     raise ValueError('Index completion does not belong to the completed job')
                 settings = validate_index(source.get('index_settings'))
                 if reference_index_settings is None:
@@ -221,8 +241,6 @@ class Builder:
         expected = self.json(dict(path=str(profile.resolve()), sha256=pipeline.sha(profile)))['rollout']
         if plan['rollout'] != expected:
             raise ValueError('Rollout differs from the supported pinned worker contract')
-        if plan['diagnostic_only'] is not True or plan['held_out'] is not False:
-            raise ValueError('Pinned worker supports diagnostic-only evidence')
         for key in ('root', 'repo', 'socket_root', 'worker_source', 'sim_source',
                     'sim_python', 'cosmos', 'noise_root', 'reset_audit_root'):
             if not isinstance(plan.get(key), str) or not Path(plan[key]).is_absolute():
@@ -275,7 +293,7 @@ class Builder:
             calibration = spec['calibration']
             job = self.json(calibration['job'])
             complete = self.json(calibration['completion'])
-            if complete.get('status') != 'COMPLETE_DIAGNOSTIC' or complete.get('job_sha256') != calibration['job']['sha256']:
+            if complete.get('status') != 'COMPLETE' or complete.get('job_sha256') != calibration['job']['sha256']:
                 raise ValueError('Calibration completion identity mismatch')
             if complete.get('updates') != job['training']['expected_updates']:
                 raise ValueError('Calibration completion budget mismatch')

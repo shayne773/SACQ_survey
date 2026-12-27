@@ -33,21 +33,6 @@ def source_files(root):
 def dependency_inventory_errors(root):
     """Check inventory paths and coverage; this is not runtime import validation."""
     errors=[]
-    reference=root/'reference_sources'
-    rows=json.loads((root/'REFERENCE_DEPENDENCIES.json').read_text())['snapshots']
-    declared=[row['file'] for row in rows]
-    actual={str(p.relative_to(root)) for p in reference.rglob('*.py')}
-    if len(declared)!=len(set(declared)):
-        errors.append('Reference dependency inventory contains duplicate files')
-    for name in sorted(set(declared)-actual):
-        errors.append(f'{name}: dependency inventory refers to an absent reference source')
-    for name in sorted(actual-set(declared)):
-        errors.append(f'{name}: reference source missing from dependency inventory')
-    names={p.stem for p in reference.rglob('*.py')}
-    for row in rows:
-        for module in row.get('bundled_reference_imports_not_installed',[]):
-            if module not in names:
-                errors.append(f"{row['file']}: bundled reference dependency absent: {module}")
     sources=(root/'gr00t_libero/sources').resolve()
     unresolved=json.loads((root/'gr00t_libero/UNRESOLVED_IMPORTS.json').read_text())
     for module,files in unresolved.items():
@@ -58,11 +43,17 @@ def dependency_inventory_errors(root):
     return errors
 
 
+# Files copied whole from the original research source: source_sha256 -> SHA-256 of the released file.
+# sacq/index_correction.py lacks one comment line of the original; the code is identical.
+RELEASED_MODULES = {'3cc01b537e783063231cb18ee8f0d531897345963a9c156ed9a0871885ec692f':
+                    '89a261c2d4a377a98d8ef037850ada9a06df506614cc04956412b8b7baebdf45'}
+
+
 def provenance_errors(root):
-    """SOURCE_HASHES.json: listed files exist and recorded hashes of the sacq/ code still match.
+    """third_party/SOURCE_HASHES.json: listed files exist and recorded hashes of the sacq/ code still match.
 
     source_sha256 identifies the original research file. An export or symbol without its own hash can differ
-    from it (path substitutions), so only its presence is checked; entire_module is a file copied unchanged.
+    from it (path substitutions), so only its presence is checked; entire_module is a whole file, checked through RELEASED_MODULES.
     """
     errors=[]
     files=set()
@@ -76,11 +67,11 @@ def provenance_errors(root):
                 start=min(n.lineno for n in [node,*node.decorator_list])
                 source=''.join(lines[start-1:node.end_lineno])
                 symbols.setdefault(node.name,set()).add(hashlib.sha256(source.encode()).hexdigest())
-    for row in json.loads((root/'SOURCE_HASHES.json').read_text()):
+    for row in json.loads((root/'third_party/SOURCE_HASHES.json').read_text()):
         if 'export' in row and not (root/row['export']).is_file():
             errors.append(f"{row['export']}: provenance entry refers to an absent file")
         if row.get('symbol')=='entire_module':
-            if row['source_sha256'] not in files:
+            if RELEASED_MODULES.get(row['source_sha256'],row['source_sha256']) not in files:
                 errors.append('entire_module: no sacq file has the recorded hash')
         elif 'symbol' in row and row['symbol'] not in symbols:
             errors.append(f"{row['symbol']}: provenance entry refers to an absent sacq symbol")
@@ -146,7 +137,7 @@ def audit(root):
         except (ValueError, OSError, KeyError) as exc:
             errors.append(f'Acceleration bundle audit: {exc}')
     return dict(files_checked=count, errors=errors,
-                publication_license='present, review required' if (root/'LICENSE').is_file() else 'pending owner decision')
+                publication_license='present' if (root/'LICENSE').is_file() else 'missing')
 
 
 def main():
@@ -156,7 +147,7 @@ def main():
     args = parser.parse_args()
     result = audit(args.root.resolve())
     if args.publication and not (args.root/'LICENSE').is_file():
-        result['errors'].append('Top-level license remains undecided')
+        result['errors'].append('Missing top-level LICENSE')
     print(json.dumps(result, indent=2))
     return bool(result['errors'])
 

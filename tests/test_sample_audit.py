@@ -38,6 +38,32 @@ class SampleAuditTests(unittest.TestCase):
         self.assertEqual(result['calibration_train_validation_overlap_episodes'], 1)
         a.validate_receipt(result)
 
+    def test_standard_evaluation_uses_verified_worker_episodes(self):
+        self.write('tasks', [dict(benchmark_family='fixture', task='a')])
+        plan = dict(root=str(self.root), worker_task_index=0,
+                    rollout=dict(environment_seed=17, episodes_per_task=1))
+        protocol = dict(sample_audit_status='PASS_DISJOINT',
+                        sample_audit_receipt=self.write('audit', a.audit(self.spec)))
+        self.assertEqual(a.validate_evaluation(plan, protocol)['status'], 'COMPLETE')
+        with self.assertRaisesRegex(ValueError, 'held-out'):
+            a.validate_evaluation(dict(plan, held_out=False), protocol)
+        plan['rollout']['episodes_per_task'] = 2
+        with self.assertRaisesRegex(ValueError, 'differ from worker'):
+            a.validate_evaluation(plan, protocol)
+        protocol['sample_audit_receipt'] = self.write('forged', {'status': 'PASS_DISJOINT'})
+        with self.assertRaisesRegex(ValueError, 'Unsupported'):
+            a.validate_evaluation(plan, protocol)
+
+    def test_evaluation_requires_passing_status_and_matching_receipt(self):
+        receipt = self.write('audit', a.audit(self.spec))
+        for status in (None, 'FAIL', 'APPROVED'):
+            with self.subTest(status=status), self.assertRaisesRegex(ValueError, 'passing'):
+                a.validate_evaluation({}, dict(sample_audit_status=status, sample_audit_receipt=receipt))
+        self.replace('rollout', [self.row])
+        with self.assertRaisesRegex(ValueError, 'failed'):
+            a.validate_evaluation({}, dict(sample_audit_status='PASS_DISJOINT',
+                                           sample_audit_receipt=self.write('audit', a.audit(self.spec))))
+
     def test_policy_call_difference_does_not_hide_overlap(self):
         self.replace('rollout', [dict(self.row, policy_call=99)])
         result = a.audit(self.spec)

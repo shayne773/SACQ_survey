@@ -17,7 +17,7 @@ def validate_manifest(manifest):
 
 def install(model,plan,suite):
     import torch
-    from measure_dit_single_layer_downgrade_sensitivity import patched_env,replace_module
+    from quantized_modules import patched_env,replace_module
     from gr00t.eval.cosmos_quant_shim import quantize_gr00t_vlm27_dit4
     m=plan['workshop_model'];assert suite==plan['selected_suites'][0]
     validate_manifest(m)
@@ -42,4 +42,4 @@ def install(model,plan,suite):
             if bias is not None:layer.bias.copy_(bias)
         layer.requires_grad_(False);replace_module(model,name,layer)
     model.eval().requires_grad_(False)
-    return dict(method='quantstats_gptq_cal',count=m['expected_sacq_count'],gptq_frozen=m['expected_gptq_count'],overlays=m,diagnostic_only=True,held_out=False)
+    return dict(method='quantstats_gptq_cal',count=m['expected_sacq_count'],gptq_frozen=m['expected_gptq_count'],overlays=m)

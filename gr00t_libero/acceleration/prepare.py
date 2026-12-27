@@ -129,7 +129,7 @@ def verify_prepared(workspace):
         data = data.replace('@WORKSPACE@', str(workspace)).replace('@LOCAL_RUNTIME@', receipt['local_runtime'])
         expected[row['file']] = digest(data.encode())
     if len(receipt['sources']) != len(expected) or {r['file']: r['sha256'] for r in receipt['sources']} != expected:
-        raise ValueError('Prepared source receipt differs from canonical export')
+        raise ValueError('Prepared sources differ from this SACQ version. Choose a new --workspace directory.')
     for name, checksum in expected.items():
         if digest(contained(workspace, name).read_bytes()) != checksum:
             raise ValueError(f'Prepared source changed: {name}')
@@ -157,7 +157,7 @@ def main():
         if args.workspace is None or args.local_runtime is None:
             parser.error('--workspace and --local-runtime are required')
         result = prepare(args.workspace, args.local_runtime, include_bootstrap=args.include_bootstrap)
-        print(json.dumps({'status': 'SOURCE_PREPARED_NOT_GPU_VALIDATED', 'workspace': result['workspace']}))
+        print(json.dumps({'status': 'SOURCE_PREPARED', 'workspace': result['workspace']}))
 
 
 if __name__ == '__main__':

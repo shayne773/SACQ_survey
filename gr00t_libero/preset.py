@@ -1,7 +1,4 @@
-"""Apply recorded SACQ2 settings to explicit external job input bindings.
-
-This prepares builder specs only; it neither launches a job nor grants approval.
-"""
+"""Bind local inputs to the SACQ 2-bit index, calibration, and rollout settings."""
 import argparse
 import copy
 import hashlib
@@ -51,8 +48,6 @@ def apply(stage, bindings, preset_path=PRESET):
         assign(plan, 'rollout', preset['rollout'])
         assign(plan, 'language_action_nominal_bpw', selection['actual_nominal_bpw'])
         assign(plan, 'method', 'final_seed17')
-        assign(plan, 'diagnostic_only', True)
-        assign(plan, 'held_out', False)
     else:
         raise ValueError('Supported binding stages: index, calibration, evaluation')
     return result

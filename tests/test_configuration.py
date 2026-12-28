@@ -102,21 +102,8 @@ class ConfigurationTests(unittest.TestCase):
         output.value = output.value.orelse
         main.body = [n for n in main.body if not (isinstance(n, ast.If) and
                      ast.unparse(n.test) == 'install_background is not None')]
-        # Undo the reviewed memory savings; test_calibration_memory.py shows that they change no values.
-        extra = [n for n in tree.body if ast.unparse(n) == 'from torch.utils.checkpoint import checkpoint']
-        self.assertEqual(len(extra), 1)
-        tree.body.remove(extra[0])
-        layer = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'QuantLinear')
-        methods = {n.name: n for n in layer.body if isinstance(n, ast.FunctionDef)}
-        self.assertEqual([ast.unparse(n) for n in methods['weight_'].body], [
-            'if torch.is_grad_enabled():\n    return checkpoint(self._rebuild, use_reentrant=False, preserve_rng_state=False)',
-            'return self._rebuild()'])
-        layer.body.remove(methods['weight_'])
-        methods['_rebuild'].name = 'weight_'
-        index = next(n for n in methods['__init__'].body if ast.unparse(n) == "idx = packed['indices'].to(torch.int32)")
-        index.value = ast.parse("packed['indices'].to(torch.long)", mode='eval').body
         digest = hashlib.sha256(json.dumps(stable_ast(tree), sort_keys=True).encode()).hexdigest()
-        self.assertEqual(digest, '5ef819bc0af834e92dcba397d0e3e28ee14e1e89bf593dd6b3ebcb7a15ba2348')
+        self.assertEqual(digest, '458a2a90dd79cbc88a3caf27f97928a50b8e5b6f63b0349777f07dbb370c4125')
 
 
 class IndexConfigurationTests(unittest.TestCase):

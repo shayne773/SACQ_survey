@@ -26,12 +26,13 @@ SACQ compresses vision-language-action policies by fitting codebooks to the role
 
 ## Additions in this repository
 
-This repository is [haesunglee116/SACQ](https://github.com/haesunglee116/SACQ) at commit `c7ff0e6` (December 2026) plus three additions, all run on an RTX 5080 Laptop GPU. The weights and calibration data above are downloaded from the authors' releases.
+This repository is [haesunglee116/SACQ](https://github.com/haesunglee116/SACQ) at commit `c7ff0e6` (December 2026) plus the additions below, all run on an RTX 5080 Laptop GPU. The weights and calibration data above are downloaded from the authors' releases.
 
 | Addition | What it is |
 |---|---|
 | [Laptop W1.5A8 path](gr00t_libero/laptop_a8/README.md) | INT8 and A16 kernels that run the Spatial W1.5 weights from packed form on an RTX 50-series GPU. The authors' own A8 mode needs an RTX 4090. |
 | [GR00T Spatial evaluation](experiments/gr00t_spatial_laptop_eval/README.md) | BF16 against W1.5A16 over 500 LIBERO Spatial episodes each: scripts, records and report. |
+| [One-suite bit search](QUICKSTART.md#search-for-a-new-allocation) | The LIBERO quantizer can search bits on one suite and continue at 1.5 or 2 bits. Statistics, search and calibration use less memory, so calibration fits a 16 GB GPU. Run only in shortened form so far. |
 | [SACQ on pi0.5](experiments/pi05_sacq_spatial/README.md) | The SACQ stages applied to pi05_libero on LIBERO Spatial. Unfinished. |
 
 ## Citation

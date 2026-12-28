@@ -246,16 +246,21 @@ def download_processor(recipe):
 
 def run(args):
     search = args.allocation == 'search'
-    if search != bool(args.models_root) or search != bool(args.search_train_indices):
-        raise ValueError('Use --models-root and --search-train-indices together for a fresh search')
-    fit = train_indices(args.fit_train_indices, 16)
+    if args.bits == '1.5' and not search:
+        raise ValueError('No 1.5-bit LIBERO allocation is published. Use --bits 1.5 with --allocation search')
+    if search != bool(args.search_train_indices) or (args.models_root and not search):
+        raise ValueError('Use --search-train-indices with --allocation search, and --models-root only for a search')
+    # A search with --model covers --suite alone and takes all 64 fitting requests from it.
+    one_suite = search and not args.models_root
+    suites = [args.suite] if one_suite else SUITES
+    fit = train_indices(args.fit_train_indices, 64 // len(suites))
     search_indices = train_indices(args.search_train_indices, 10) if search else []
     if set(fit).intersection(search_indices):
         raise ValueError('Select distinct fitting and search requests')
     if args.gpus is not None and args.gpus < 1:
         raise ValueError('--gpus must be positive')
     devices = None if args.prepare_only else visible_devices(args.gpus)
-    models = {s: args.models_root/s for s in SUITES} if search else {args.suite: args.model}
+    models = {s: args.models_root/s for s in SUITES} if args.models_root else {args.suite: args.model}
     verify_workspace(args.workspace)
     if sys.flags.optimize or any(k in os.environ for k in ('RANK', 'WORLD_SIZE', 'LOCAL_RANK')):
         raise ValueError('Launch the driver once using unoptimized Python, outside torchrun')
@@ -273,7 +278,7 @@ def run(args):
         if args.output.is_relative_to(args.processor):
             raise ValueError('Choose an output directory outside the Cosmos snapshot')
     manifest = read(args.calibration_manifest)
-    records = {s: load_records(args.data_root, manifest, s) for s in SUITES}
+    records = {s: load_records(args.data_root, manifest, s) for s in suites}
     request = args.request or Path(records[args.suite][0]['path'])
     _, request_digest = custom_request(request)
     args.output.mkdir(parents=True, exist_ok=False)
@@ -281,7 +286,7 @@ def run(args):
                 models={s: str(p) for s, p in models.items()}, output_root=str(args.output))
     fit_dir = select_requests(records, fit, args.output/'fitting-requests')
     fitting = preset_stages.prepare('fitting', dict(base, vlm_requests=fit_dir, dit_requests=fit_dir),
-                                    args.output/'fitting-plan', suite=None if search else args.suite)
+                                    args.output/'fitting-plan', suite=None if args.models_root else args.suite, search=search)
     if search:
         search_dir = select_requests(records, search_indices, args.output/'search-requests')
     recipe = spatial_recipe['inference']
@@ -292,7 +297,7 @@ def run(args):
     allocation = PRESET.parent/PRESET_DATA['allocation']['file']
     scalar_commands, receipts = scalar_jobs(models, args.processor, args.workspace, trainer, records,
                                             csv_rows(allocation), vision, args)
-    write(args.output/'plan.json', dict(suite=args.suite, allocation=args.allocation,
+    write(args.output/'plan.json', dict(suite=args.suite, allocation=args.allocation, bits=args.bits, suites=suites,
           calibration_manifest=ref(args.calibration_manifest), fitting_indices=fit, search_indices=search_indices,
           fitting_commands=len(fitting['commands']), scalar_jobs=len(receipts), global_batch=PRESET_DATA['training']['global_batch']))
     if args.prepare_only:
@@ -308,9 +313,10 @@ def run(args):
     prepare_scalar_bank.merge(receipts, scalar)
     if search:
         row = preset_stages.prepare('allocation', dict(base, bank_manifest=str(fitted), scalar_bank_manifest=str(scalar),
-                                    allocation_requests=search_dir), args.output/'allocation-plan', gpus=len(devices))
+                                    allocation_requests=search_dir), args.output/'allocation-plan', gpus=len(devices),
+                                    suite=args.suite if one_suite else None, bits=args.bits)
         execute(stage_commands(row, args.workspace)[0], devices)
-        allocation = args.output/'allocation_ckpt2.00.csv'
+        allocation = args.output/f'allocation_ckpt{float(args.bits):.2f}.csv'
     overlay = refine(args, allocation, fitted, scalar, vision, records[args.suite], models[args.suite], trainer, devices)
     inference_bundle.export(dict(schema='sacq_inference_export_v1', condition='sacq', suite=args.suite,
               model=str(models[args.suite]), processor=str(args.processor), request=dict(path=str(request), sha256=request_digest),
@@ -325,10 +331,11 @@ def main():
     p.add_argument('--processor', type=lambda v: Path(v).resolve(), help='Local Cosmos processor (default: pinned Hugging Face snapshot)')
     p.add_argument('--suite', choices=SUITES, required=True)
     models = p.add_mutually_exclusive_group(required=True)
-    models.add_argument('--model', type=lambda v: Path(v).resolve(), help='LIBERO BF16 checkpoint for allocation reuse')
-    models.add_argument('--models-root', type=lambda v: Path(v).resolve(), help='Four suite-named BF16 directories for search')
+    models.add_argument('--model', type=lambda v: Path(v).resolve(), help='LIBERO BF16 checkpoint of --suite, for allocation reuse or a one-suite search')
+    models.add_argument('--models-root', type=lambda v: Path(v).resolve(), help='Four suite-named BF16 directories for a four-suite search')
+    p.add_argument('--bits', choices=('1.5', '2'), default='2', help='Average bits; 1.5 requires a search')
     p.add_argument('--allocation', choices=('reuse', 'search'), default='reuse')
-    p.add_argument('--fit-train-indices', required=True, help='16 zero-based training indices per suite, e.g. inclusive ranges')
+    p.add_argument('--fit-train-indices', required=True, help='16 zero-based training indices per suite, or 64 for a one-suite search, e.g. inclusive ranges')
     p.add_argument('--search-train-indices', help='10 additional training indices per suite for allocation search')
     p.add_argument('--calibration-manifest', type=lambda v: Path(v).resolve(), default=REPO/'data/libero_calibration/manifest.json')
     p.add_argument('--request', type=lambda v: Path(v).resolve(), help='Example observation to include in the bundle')

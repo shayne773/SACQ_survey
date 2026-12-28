@@ -151,11 +151,13 @@ def kind_of(name: str) -> str:
 def load_suite_batches(policy, suite: str, limit: int):
     """Prepare only this suite's requests while preserving global seed indices."""
     paths = sorted(REQUEST_DIR.glob("*.msgpack"))
-    assert len(paths) == 40
-    selected = [(index, path) for index, path in enumerate(paths)
+    assert len(paths) == 10 * len(SUITES)
+    # A one-suite search keeps the seeds its requests have in the four-suite search.
+    first = 10 * (SUITE_ORDER[suite] - SUITES.index(suite))
+    selected = [(index, path) for index, path in enumerate(paths, first)
                 if path.name.startswith(suite + "_")][:limit]
     assert len(selected) == limit
-    batches = [None] * len(paths)
+    batches = [None] * (first + len(paths))
     for index, path in selected:
         payload = MsgSerializer.from_bytes(path.read_bytes())
         collated = collate_request(policy, payload["observation"])
@@ -281,10 +283,7 @@ class SuiteReplica:
         named = dict(self.policy.model.named_modules())
         missing = [name for name in candidates if name not in named]
         assert not missing, f"{suite}: missing candidate modules: {missing[:3]}"
-        self.orig_weights = {
-            name: named[name].weight.detach().to(self.device, torch.float32).clone()
-            for name in candidates
-        }
+        self.shapes = {name: named[name].weight.shape for name in candidates}
         self.orig_biases = {
             name: (None if getattr(named[name], "bias", None) is None else
                    named[name].bias.detach().to(self.device, torch.bfloat16).clone())
@@ -346,7 +345,7 @@ class SuiteReplica:
             if SCALAR_BANK is None:
                 raise RuntimeError('GPTQ scalar bank required; HQQ fallback is disabled')
             weight = SCALAR_BANK.weight(self.suite, name, HQQ_SENTINEL_K[k],
-                                        self.orig_weights[name].shape)
+                                        self.shapes[name])
         else:
             weight = packed_weight_gpu(
                 kind_of(name), self.suite, name, k, self.device

@@ -96,6 +96,29 @@ class UpstreamPresetTests(unittest.TestCase):
         self.assertNotIn('--n-gpus', argv)
         self.assertTrue(any(p.endswith('allocation_ckpt2.00.csv') for p in row['outputs']))
         self.assertEqual(len(row['inputs']), 43)
+        self.assertNotIn('suite', json.loads((self.root/'plan/allocation.json').read_text()))
+
+    def test_one_suite_allocation_changes_only_suite_and_checkpoint(self):
+        from gr00t_libero.preset_stages import prepare
+        b = self.bindings()
+        for name in ('bank_manifest', 'scalar_bank_manifest'):
+            (self.root/name).write_text('{}')
+            b[name] = str(self.root/name)
+        b['allocation_requests'] = self.captures('four', [f'{s}_{i:02}' for s in self.suites for i in range(10)])
+        four = prepare('allocation', b, self.root/'four-plan')
+        suite = 'libero_spatial'
+        b['models'] = {suite: b['models'][suite]}
+        b['allocation_requests'] = self.captures('one', [f'{suite}_{i:02}' for i in range(10)])
+        one = prepare('allocation', b, self.root/'one-plan', suite=suite, bits='1.5')
+        # Same search settings; argv[1] is the stage configuration path.
+        self.assertEqual(one['commands'][0]['argv'][2:], four['commands'][0]['argv'][2:])
+        self.assertEqual(json.loads((self.root/'one-plan/allocation.json').read_text())['suite'], suite)
+        self.assertTrue(one['outputs'][-1].endswith('allocation_ckpt1.50.csv'))
+        b['allocation_requests'] = str(self.root/'four')
+        with self.assertRaisesRegex(ValueError, '10 requests'):
+            prepare('allocation', b, self.root/'wrong', suite=suite)
+        with self.assertRaisesRegex(ValueError, 'search checkpoint'):
+            prepare('allocation', b, self.root/'wrong', suite=suite, bits='1.4')
 
     def test_incomplete_capture_set_rejected_before_writing(self):
         from gr00t_libero.preset_stages import prepare

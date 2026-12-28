@@ -86,8 +86,11 @@ def main():
         if 'bank_manifest' in cfg:
             a.preflight_exact_artifacts=lambda vlm,dit,min_bit:manifest_preflight(a,bank,vlm,dit,min_bit)
             a.exact_packed_path=lambda kind,suite,name,k:manifest_packed_path(bank,kind,suite,name,k)
+        if 'suite' in cfg:
+            if cfg['suite'] not in a.SUITES:raise ValueError('Unknown search suite')
+            a.SUITES=(cfg['suite'],)
         models=cfg['models']
-        if set(models)!=set(a.SUITES):raise ValueError('All four suite checkpoints required')
+        if set(models)!=set(a.SUITES):raise ValueError('Checkpoints required for exactly: '+', '.join(a.SUITES))
         if not all(Path(v).is_dir() for v in models.values()):raise ValueError('Missing suite checkpoint')
         previous_preflight = a.preflight_exact_artifacts
         def scalar_preflight(vlm, dit, min_bit):

@@ -103,7 +103,7 @@ class ConfigurationTests(unittest.TestCase):
         main.body = [n for n in main.body if not (isinstance(n, ast.If) and
                      ast.unparse(n.test) == 'install_background is not None')]
         digest = hashlib.sha256(json.dumps(stable_ast(tree), sort_keys=True).encode()).hexdigest()
-        self.assertEqual(digest, '458a2a90dd79cbc88a3caf27f97928a50b8e5b6f63b0349777f07dbb370c4125')
+        self.assertEqual(digest, '083a0432f7b3dedda172993970b90dbf8f2cd88cf08f32ff7da324e23712a7df')
 
 
 class IndexConfigurationTests(unittest.TestCase):

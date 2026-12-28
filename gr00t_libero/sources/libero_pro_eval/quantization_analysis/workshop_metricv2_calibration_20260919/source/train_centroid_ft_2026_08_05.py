@@ -827,6 +827,9 @@ def main(*, install_background=None, output_dir=None):
         # 101 = 기존(7월 핫스팟 11층 제외), 112 = 핫스팟 포함 전체
         # 111 = down_proj 1층만 제외(단일층 보호 실험, 2026-08-18)
         assert n_vlm in (101, 111, 112) and n_dit >= 225, (n_vlm, n_dit)
+    # These references would keep the replaced BF16 layers on the GPU for the
+    # whole training.
+    named = named_bg = named_fixed = named_q = old = module = None
     gc.collect(); torch.cuda.empty_cache()
 
     if install_background is not None:
